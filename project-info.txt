@@ -1,0 +1,3 @@
+Project: WorkSphere
+Team: Development
+Status: Initial Setup
