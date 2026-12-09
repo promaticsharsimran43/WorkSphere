@@ -1,69 +1,112 @@
-import Image from "next/image";
+
+import Link from "next/link";
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <main className="min-h-screen bg-[#fffdf7] flex flex-col">
+      
+      {/* Navbar */}
+      <nav className="flex items-center justify-between px-8 py-5 border-b border-[#eee9dc] bg-white">
+        <h1 className="text-2xl font-bold text-gray-900">
+          Work<span className="text-[#e6b52f]">Sphere</span>
+        </h1>
+
+        <span className="text-sm text-gray-500">
+          Workforce Management Platform
+        </span>
+      </nav>
+
+      {/* Main Section */}
+      <section className="flex flex-1 items-center justify-center px-6 py-16">
+        <div className="max-w-4xl w-full text-center">
+
+          <div className="inline-block bg-[#fff5d6] text-[#9a7414] px-4 py-2 rounded-full text-sm font-medium mb-6">
+            Welcome to WorkSphere
+          </div>
+
+          <h2 className="text-4xl md:text-5xl font-bold text-gray-900 mb-5">
+            Manage Your Work,
+            <span className="text-[#e6b52f]"> Smarter.</span>
+          </h2>
+
+          <p className="text-gray-500 text-lg max-w-xl mx-auto mb-12">
+            A centralized platform to manage employees, projects,
+            tasks and organizational workflows.
           </p>
+
+          {/* Portal Cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+
+            {/* Employee Portal */}
+            <div className="bg-white border border-[#eee9dc] rounded-2xl p-8 shadow-sm hover:shadow-lg transition">
+              <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-[#fff5d6] flex items-center justify-center text-3xl">
+                👨‍💻
+              </div>
+
+              <h3 className="text-2xl font-bold text-gray-900 mb-3">
+                Employee Portal
+              </h3>
+
+              <p className="text-gray-500 mb-7">
+                Access your workspace, manage daily tasks,
+                track projects and collaborate with your team.
+              </p>
+
+              <div className="flex flex-col gap-3">
+                <Link
+                  href="/employee/login"
+                  className="bg-[#f5c542] hover:bg-[#e6b52f] text-gray-900 font-semibold py-3 rounded-xl transition"
+                >
+                  Employee Login
+                </Link>
+
+                <Link
+                  href="/employee/signup"
+                  className="border border-[#eee9dc] hover:bg-[#fff5d6] text-gray-800 font-semibold py-3 rounded-xl transition"
+                >
+                  Create Employee Account
+                </Link>
+              </div>
+            </div>
+
+            {/* Admin Portal */}
+            <div className="bg-white border border-[#eee9dc] rounded-2xl p-8 shadow-sm hover:shadow-lg transition">
+              <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-[#fff5d6] flex items-center justify-center text-3xl">
+                🛡️
+              </div>
+
+              <h3 className="text-2xl font-bold text-gray-900 mb-3">
+                Admin Portal
+              </h3>
+
+              <p className="text-gray-500 mb-7">
+                Access administrative controls to manage
+                employees, departments, projects and analytics.
+              </p>
+
+              <div className="flex flex-col gap-3">
+                <Link
+                  href="/admin"
+                  className="bg-[#f5c542] hover:bg-[#e6b52f] text-gray-900 font-semibold py-3 rounded-xl transition"
+                >
+                  Admin Login
+                </Link>
+
+                <p className="text-sm text-gray-400 mt-1">
+                  Authorized administrators only
+                </p>
+              </div>
+            </div>
+
+          </div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="text-center py-5 border-t border-[#eee9dc] text-sm text-gray-400 bg-white">
+        © 2026 WorkSphere. All rights reserved.
+      </footer>
+
+    </main>
   );
 }
