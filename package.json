@@ -7,13 +7,13 @@
     "packages/*"
   ],
   "scripts": {
-  "dev:frontend": "npm run dev --workspace=@worksphere/frontend",
-  "dev:backend": "npm run start:dev --workspace=@worksphere/backend",
-  "build:frontend": "npm run build --workspace=@worksphere/frontend",
-  "build:backend": "npm run build --workspace=@worksphere/backend",
-  "format": "prettier --write .",
-  "format:check": "prettier --check ."
-},
+    "dev:frontend": "npm run dev --workspace=@worksphere/frontend",
+    "dev:backend": "npm run start:dev --workspace=@worksphere/backend",
+    "build:frontend": "npm run build --workspace=@worksphere/frontend",
+    "build:backend": "npm run build --workspace=@worksphere/backend",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
   "overrides": {
     "@nestjs/cli": {
       "minimatch": "^11.0.11"
@@ -22,6 +22,7 @@
   "allowScripts": {
     "prisma@6.19.3": true,
     "@prisma/client@6.19.3": true,
-    "@prisma/engines@6.19.3": true
+    "@prisma/engines@6.19.3": true,
+    "argon2@0.45.2": true
   }
 }
