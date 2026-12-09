@@ -1,0 +1,45 @@
+1. POST http://localhost:3001/auth/signup
+
+{
+  "username": "testuser456",
+  "email": "unique789@example.com",
+  "password": "Password@123",
+  "confirmPassword": "Password@123",
+  "designation": "Developer",
+  "department": "Engineering"
+}
+
+
+2 in db
+SELECT
+    id,
+    username,
+    email,
+    password
+FROM "User"
+WHERE username = 'testuser456';
+
+3. GET
+http://localhost:3001/users
+
+4. GET http://localhost:3001/users/2
+
+5.  post http://localhost:3001users
+
+{
+  "username": "rahul123",
+  "email": "rahul@example.com",
+  "password": "Rahul@123",
+  "designation": "Backend Developer",
+  "department": "Engineering"
+}
+
+6. put
+http://localhost:3000/users/NEW_USER_ID
+{
+  "username": "rahul123",
+  "email": "rahul@example.com",
+  "designation": "Senior Backend Developer",
+  "department": "Technology"
+}
+7. DELETE http://localhost:3000/users/NEW_USER_ID
