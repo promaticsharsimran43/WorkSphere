@@ -5,11 +5,24 @@ import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { UsersModule } from './users/users.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { ConfigModule } from '@nestjs/config';
+import Joi from 'joi';
+
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+   ConfigModule.forRoot({
+  isGlobal: true,
+
+  validationSchema: Joi.object({
+    PORT: Joi.number().default(3001),
+
+    DATABASE_URL: Joi.string().required(),
+  }),
+}),
     PrismaModule,
     UsersModule,
 
@@ -18,9 +31,12 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'backend',
     }),
+
+    AuthModule,
   ],
 
   controllers: [AppController],
   providers: [AppService],
 })
 export class AppModule {}
+
