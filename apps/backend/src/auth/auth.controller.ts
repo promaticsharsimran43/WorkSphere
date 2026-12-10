@@ -4,6 +4,9 @@ import { AuthService } from './auth.service.js';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
+import { JwtAuthGuard } from './jwt-auth.guard.js';
+import { UseGuards, Get, Req } from '@nestjs/common';
+import { Request } from 'express';
 
 @Controller('auth')
 export class AuthController {
@@ -31,4 +34,9 @@ refresh(@Body() body: RefreshTokenDto) {
   return this.authService.refresh(body.refresh_token);
 }
 
+@UseGuards(JwtAuthGuard)
+@Get('profile')
+getProfile(@Req() req: any) {
+  return req.user;
+}
 }
