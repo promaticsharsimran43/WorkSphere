@@ -39,4 +39,12 @@ refresh(@Body() body: RefreshTokenDto) {
 getProfile(@Req() req: any) {
   return req.user;
 }
+
+
+
+  @Post('logout')
+    async logout(@Body() body: RefreshTokenDto) {
+      return this.authService.logout(body.refresh_token);
+      }
+
 }

@@ -13,6 +13,7 @@ import { Prisma } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { LoginDto } from './dto/login.dto.js';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'crypto';
 
 
 
@@ -109,58 +110,86 @@ async login(loginDto: LoginDto) {
     where: { email },
   });
 
-  // 2. Check whether user exists
   if (!user) {
     throw new UnauthorizedException('Invalid email or password');
   }
 
-  // 3. Verify password using Argon2
- let isPasswordValid = false;
+  // 2. Verify password using Argon2
+  let isPasswordValid = false;
 
-try {
-  isPasswordValid = await verify(user.password, password);
-} catch {
-  throw new UnauthorizedException('Invalid email or password');
-}
+  try {
+    isPasswordValid = await verify(user.password, password);
+  } catch {
+    throw new UnauthorizedException('Invalid email or password');
+  }
 
-if (!isPasswordValid) {
-  throw new UnauthorizedException('Invalid email or password');
-}
   if (!isPasswordValid) {
     throw new UnauthorizedException('Invalid email or password');
   }
 
-  // 4. Generate JWT payload
-  const payload = {
+  // 3. Generate unique session ID and refresh token ID
+  const sessionId = randomUUID();
+  const jti = randomUUID();
+
+  // 4. Generate access token payload
+  const accessPayload = {
     sub: user.id,
     email: user.email,
     role: user.role,
   };
 
-  // 5. Generate access token
-  const accessToken = await this.jwtService.signAsync(payload);
+  // 5. Generate refresh token payload
+  const refreshPayload = {
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+    sid: sessionId,
+    jti,
+  };
 
-  // 6. Generate refresh token
-  const refreshToken = await this.jwtService.signAsync(payload, {
-    secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+  // 6. Generate access token
+  const accessToken = await this.jwtService.signAsync(accessPayload);
+
+  // 7. Generate refresh token
+  const refreshToken = await this.jwtService.signAsync(refreshPayload, {
+    secret: this.configService.getOrThrow<string>(
+      'JWT_REFRESH_SECRET',
+    ),
     expiresIn: '7d',
   });
 
-  // 7. Hash refresh token
+  // 8. Hash refresh token
   const hashedRefreshToken = await hash(refreshToken, {
     type: argon2id,
   });
 
-  // 8. Store hashed refresh token in PostgreSQL
-  await this.prisma.refreshToken.create({
-    data: {
-      tokenHash: hashedRefreshToken,
-      userId: user.id,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    },
+  // 9. Calculate session and refresh token expiry
+  const expiresAt = new Date(
+    Date.now() + 7 * 24 * 60 * 60 * 1000,
+  );
+
+  // 10. Create session and refresh token automically
+  await this.prisma.$transaction(async (tx) => {
+    await tx.session.create({
+      data: {
+        id: sessionId,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+
+    await tx.refreshToken.create({
+      data: {
+        jti,
+        sessionId,
+        tokenHash: hashedRefreshToken,
+        userId: user.id,
+        expiresAt,
+      },
+    });
   });
 
-  // 9. Return tokens and safe user details
+  // 11. Return tokens and safe user details
   return {
     message: 'Login successful',
     access_token: accessToken,
@@ -178,74 +207,175 @@ if (!isPasswordValid) {
 
 
 async refresh(refreshToken: string) {
-  // 1. Verify refresh token signature and expiry
-  let payload: {
+  // 1. Define refresh token payload
+  type RefreshPayload = {
     sub: number;
     email: string;
     role: string;
+    sid: string;
+    jti: string;
   };
 
+  // 2. Verify refresh token signature and expiry
+  let payload: RefreshPayload;
+
   try {
-    payload = await this.jwtService.verifyAsync(refreshToken, {
-      secret: this.configService.getOrThrow<string>(
-        'JWT_REFRESH_SECRET',
-      ),
-    });
+    payload = await this.jwtService.verifyAsync<RefreshPayload>(
+      refreshToken,
+      {
+        secret: this.configService.getOrThrow<string>(
+          'JWT_REFRESH_SECRET',
+        ),
+      },
+    );
   } catch {
-    throw new UnauthorizedException('Invalid or expired refresh token');
+    throw new UnauthorizedException(
+      'Invalid or expired refresh token',
+    );
   }
 
-  // 2. Find active refresh tokens belonging to this user
-  const storedTokens = await this.prisma.refreshToken.findMany({
+  // 3. Validate required token claims
+  if (
+    !payload.sub ||
+    !payload.sid ||
+    !payload.jti ||
+    !payload.email ||
+    !payload.role
+  ) {
+    throw new UnauthorizedException('Invalid refresh token payload');
+  }
+
+  // 4. Find refresh token using its unique jti
+  const storedToken = await this.prisma.refreshToken.findUnique({
     where: {
-      userId: payload.sub,
-      revokedAt: null,
-      expiresAt: {
-        gt: new Date(),
-      },
+      jti: payload.jti,
+    },
+    include: {
+      session: true,
     },
   });
 
-  // 3. Compare the received token with stored Argon2 hashes
-  let matchedToken: (typeof storedTokens)[number] | undefined;
-
-  for (const storedToken of storedTokens) {
-    if (await verify(storedToken.tokenHash, refreshToken)) {
-      matchedToken = storedToken;
-      break;
-    }
+  if (!storedToken) {
+    throw new UnauthorizedException(
+      'Refresh token not found or revoked',
+    );
   }
 
-  if (!matchedToken) {
-    throw new UnauthorizedException('Refresh token not found or revoked');
+  // 5. Validate token ownership and session association
+  if (
+    storedToken.userId !== payload.sub ||
+    storedToken.sessionId !== payload.sid ||
+    !storedToken.session
+  ) {
+    throw new UnauthorizedException('Invalid refresh token');
   }
 
-  // 4. Generate new tokens
+  // 6. Check whether refresh token is active
+  const now = new Date();
+
+  if (
+    storedToken.revokedAt ||
+    storedToken.expiresAt <= now
+  ) {
+    throw new UnauthorizedException(
+      'Refresh token expired or revoked',
+    );
+  }
+
+  // 7. Check whether session is active
+  if (
+    storedToken.session.revokedAt ||
+    storedToken.session.expiresAt <= now
+  ) {
+    throw new UnauthorizedException(
+      'Session expired or revoked',
+    );
+  }
+
+  // 8. Verify received token against its Argon2 hash
+  let isTokenValid = false;
+
+  try {
+    isTokenValid = await verify(
+      storedToken.tokenHash,
+      refreshToken,
+    );
+  } catch {
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  if (!isTokenValid) {
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  // 9. Generate a new jti, keeping the same session ID
+  const newJti = randomUUID();
+
   const newPayload = {
     sub: payload.sub,
     email: payload.email,
     role: payload.role,
+    sid: payload.sid,
+    jti: newJti,
   };
 
-  const newAccessToken = await this.jwtService.signAsync(newPayload);
-
-  const newRefreshToken = await this.jwtService.signAsync(newPayload, {
-    secret: this.configService.getOrThrow<string>(
-      'JWT_REFRESH_SECRET',
-    ),
-    expiresIn: '7d',
+  // 10. Generate new access token
+  const newAccessToken = await this.jwtService.signAsync({
+    sub: payload.sub,
+    email: payload.email,
+    role: payload.role,
   });
 
-  // 5. Hash the new refresh token
+  // 11. Generate new refresh token
+  const newRefreshToken = await this.jwtService.signAsync(
+    newPayload,
+    {
+      secret: this.configService.getOrThrow<string>(
+        'JWT_REFRESH_SECRET',
+      ),
+      expiresIn: '7d',
+    },
+  );
+
+  // 12. Hash new refresh token
   const newTokenHash = await hash(newRefreshToken, {
     type: argon2id,
   });
 
-  // 6. Revoke old token and store new token atomically
+  // 13. Calculate new token expiry
+  // Never allow a refresh token to outlive its session.
+  const tokenExpiry = new Date(
+    Math.min(
+      Date.now() + 7 * 24 * 60 * 60 * 1000,
+      storedToken.session.expiresAt.getTime(),
+    ),
+  );
+
+  // 14. Revoke old token and save new token atomically
   await this.prisma.$transaction(async (tx) => {
+    // Recheck session inside the transaction
+    const activeSession = await tx.session.findFirst({
+      where: {
+        id: payload.sid,
+        userId: payload.sub,
+        revokedAt: null,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+    });
+
+    if (!activeSession) {
+      throw new UnauthorizedException(
+        'Session expired or revoked',
+      );
+    }
+
+    // Revoke old refresh token
     const revoked = await tx.refreshToken.updateMany({
       where: {
-        id: matchedToken.id,
+        id: storedToken.id,
+        jti: payload.jti,
         revokedAt: null,
         expiresAt: {
           gt: new Date(),
@@ -257,23 +387,140 @@ async refresh(refreshToken: string) {
     });
 
     if (revoked.count !== 1) {
-      throw new UnauthorizedException('Refresh token already used');
+      throw new UnauthorizedException(
+        'Refresh token already used',
+      );
     }
 
+    // Store replacement refresh token
     await tx.refreshToken.create({
       data: {
+        jti: newJti,
+        sessionId: payload.sid,
         tokenHash: newTokenHash,
         userId: payload.sub,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        expiresAt: tokenExpiry,
       },
     });
   });
 
-  // 7. Return new tokens
+  // 15. Return new tokens
   return {
     message: 'Token refreshed successfully',
     access_token: newAccessToken,
     refresh_token: newRefreshToken,
+  };
+}
+
+
+async logout(refreshToken: string) {
+  // 1. Verify refresh token
+  type RefreshPayload = {
+    sub: number;
+    email: string;
+    role: string;
+    sid: string;
+    jti: string;
+  };
+
+  let payload: RefreshPayload;
+
+  try {
+    payload = await this.jwtService.verifyAsync<RefreshPayload>(
+      refreshToken,
+      {
+        secret: this.configService.getOrThrow<string>(
+          'JWT_REFRESH_SECRET',
+        ),
+      },
+    );
+  } catch {
+    throw new UnauthorizedException(
+      'Invalid or expired refresh token',
+    );
+  }
+
+  // 2. Find the refresh token and its session
+  const storedToken = await this.prisma.refreshToken.findUnique({
+    where: {
+      jti: payload.jti,
+    },
+    include: {
+      session: true,
+    },
+  });
+
+  if (!storedToken || !storedToken.session) {
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  // 3. Verify ownership and session association
+  if (
+    storedToken.userId !== payload.sub ||
+    storedToken.sessionId !== payload.sid
+  ) {
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  // 4. Check whether the token and session are active
+  const now = new Date();
+
+  if (
+    storedToken.revokedAt ||
+    storedToken.expiresAt <= now ||
+    storedToken.session.revokedAt ||
+    storedToken.session.expiresAt <= now
+  ) {
+    throw new UnauthorizedException(
+      'Session already expired or revoked',
+    );
+  }
+
+  // 5. Verify refresh token hash
+  const isValid = await verify(
+    storedToken.tokenHash,
+    refreshToken,
+  );
+
+  if (!isValid) {
+    throw new UnauthorizedException('Invalid refresh token');
+  }
+
+  // 6. Revoke session and all its refresh tokens
+  await this.prisma.$transaction(async (tx) => {
+    const revokedSession = await tx.session.updateMany({
+      where: {
+        id: payload.sid,
+        userId: payload.sub,
+        revokedAt: null,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+
+    if (revokedSession.count !== 1) {
+      throw new UnauthorizedException(
+        'Session already expired or revoked',
+      );
+    }
+
+    await tx.refreshToken.updateMany({
+      where: {
+        sessionId: payload.sid,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+  });
+
+  return {
+    message: 'Logout successful',
   };
 }
 
