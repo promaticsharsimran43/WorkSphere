@@ -43,3 +43,71 @@ http://localhost:3000/users/NEW_USER_ID
   "department": "Technology"
 }
 7. DELETE http://localhost:3000/users/NEW_USER_ID
+
+------------------------------------------------------------------
+
+Test POST /auth/refresh
+First, make sure your backend is running.
+
+Your API endpoint:
+POST http://localhost:3001/auth/refresh
+
+
+Step 1: Login first
+Send a POST request:
+http://localhost:3001/auth/login
+
+
+Body → raw → JSON:
+{
+  "email": "your-email@example.com",
+  "password": "your-password"
+}
+
+
+You should receive:
+{
+  "message": "Login successful",
+  "access_token": "...",
+  "refresh_token": "...",
+  "user": {
+    "id": 1,
+    "username": "example",
+    "email": "your-email@example.com",
+    "designation": "Developer",
+    "department": "Tech",
+    "role": "EMPLOYEE"
+  }
+}
+
+
+Step 2: Test refresh endpoint
+Copy the refresh_token from your login response.
+
+Send:
+POST http://localhost:3001/auth/refresh
+
+
+Body → raw → JSON:
+{
+  "refresh_token": "PASTE_YOUR_REFRESH_TOKEN_HERE"
+}
+
+
+Expected response
+{
+  "message": "Token refreshed successfully",
+  "access_token": "NEW_ACCESS_TOKEN",
+  "refresh_token": "NEW_REFRESH_TOKEN"
+}
+
+
+Step 3: Test token rotation
+Try sending the old refresh token again.
+
+Expected result:
+{
+  "statusCode": 401,
+  "message": "Refresh token not found or revoked",
+  "error": "Unauthorized"
+}
