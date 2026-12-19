@@ -1,11 +1,20 @@
 
-import { Controller, Post, Body } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Body,
+  Get,
+  Query,
+  Req,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { UseGuards, Get, Req, HttpCode,HttpStatus, } from '@nestjs/common';
 import { Request } from 'express';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { MailService } from '../mail/mail.service.js';
@@ -83,4 +92,20 @@ async resetPassword(
   return this.authService.resetPassword(body);
 }
 
+@Get('verify-email')
+@HttpCode(HttpStatus.OK)
+async verifyEmail(@Query('token') token: string) {
+  return this.authService.verifyEmail(token);
 }
+
+@Post('resend-verification')
+@HttpCode(HttpStatus.OK)
+async resendVerification(
+  @Body('email') email: string,
+) {
+  return this.authService.resendVerification(email);
+}
+
+}
+
+
