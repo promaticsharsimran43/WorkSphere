@@ -30,6 +30,225 @@ constructor(
   private readonly mailService: MailService,
 ) {}
 
+
+private async sendVerificationToken(
+  userId: number,
+  email: string,
+): Promise<boolean> {
+  // 1. Generate a secure random token
+  const verificationToken = randomBytes(32).toString('hex');
+
+  // 2. Hash the token before storing it
+  const tokenHash = createHash('sha256')
+    .update(verificationToken)
+    .digest('hex');
+
+  // 3. Set token expiry to 24 hours
+  const expiresAt = new Date(
+    Date.now() + 24 * 60 * 60 * 1000,
+  );
+
+  // 4. Invalidate previous unused verification tokens
+  // and save the new token atomically
+  await this.prisma.$transaction(async (tx) => {
+    await tx.emailVerificationToken.updateMany({
+      where: {
+        userId,
+        usedAt: null,
+      },
+      data: {
+        usedAt: new Date(),
+      },
+    });
+
+    await tx.emailVerificationToken.create({
+      data: {
+        tokenHash,
+        userId,
+        expiresAt,
+      },
+    });
+  });
+
+  // 5. Generate frontend verification link
+  const frontendUrl = this.configService.getOrThrow<string>(
+    'FRONTEND_URL',
+  );
+
+  const verificationUrl =
+    `${frontendUrl}/employee/verify-email?token=${encodeURIComponent(verificationToken)}`;
+
+  // 6. Send verification email
+  try {
+    await this.mailService.sendVerificationEmail(
+      email,
+      verificationUrl,
+    );
+
+    return true;
+  } catch {
+    // Account and token remain saved.
+    // User can request another email later.
+    return false;
+  }
+}
+
+
+async verifyEmail(token: string) {
+  // 1. Check whether token was provided
+  if (!token || !token.trim()) {
+    throw new BadRequestException(
+      'Verification token is required',
+    );
+  }
+
+  // 2. Hash the received token
+  const tokenHash = createHash('sha256')
+    .update(token)
+    .digest('hex');
+
+  // 3. Find the token in the database
+  const verificationToken =
+    await this.prisma.emailVerificationToken.findUnique({
+      where: {
+        tokenHash,
+      },
+    });
+
+  // 4. Check whether token exists, is unused and is not expired
+  if (
+    !verificationToken ||
+    verificationToken.usedAt ||
+    verificationToken.expiresAt <= new Date()
+  ) {
+    throw new BadRequestException(
+      'Invalid or expired verification token',
+    );
+  }
+
+  // 5. Verify email and consume token atomically
+  await this.prisma.$transaction(async (tx) => {
+    const updatedToken =
+      await tx.emailVerificationToken.updateMany({
+        where: {
+          id: verificationToken.id,
+          usedAt: null,
+          expiresAt: {
+            gt: new Date(),
+          },
+        },
+        data: {
+          usedAt: new Date(),
+        },
+      });
+
+    // Prevent simultaneous reuse of the same token
+    if (updatedToken.count !== 1) {
+      throw new BadRequestException(
+        'Invalid or expired verification token',
+      );
+    }
+
+    // 6. Mark the user's email as verified
+    await tx.user.update({
+      where: {
+        id: verificationToken.userId,
+      },
+      data: {
+        emailVerified: true,
+      },
+    });
+
+    // 7. Invalidate other unused verification tokens
+    await tx.emailVerificationToken.updateMany({
+      where: {
+        userId: verificationToken.userId,
+        usedAt: null,
+      },
+      data: {
+        usedAt: new Date(),
+      },
+    });
+  });
+
+  return {
+    message: 'Email verified successfully',
+  };
+}
+
+
+async resendVerification(email: string) {
+  // 1. Validate email
+  if (!email || !email.trim()) {
+    throw new BadRequestException('Email is required');
+  }
+
+  // 2. Find user
+  const user = await this.prisma.user.findUnique({
+    where: { email: email.trim() },
+  });
+
+  // 3. Check whether user exists
+  if (!user) {
+    throw new BadRequestException('Unable to resend verification email');
+  }
+
+  // 4. Check whether email is already verified
+  if (user.emailVerified) {
+    throw new BadRequestException('Email is already verified');
+  }
+
+  // 5. Find latest verification token
+  const latestToken =
+    await this.prisma.emailVerificationToken.findFirst({
+      where: {
+        userId: user.id,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+
+  // 6. Check 60-second cooldown
+  if (latestToken) {
+    const cooldown = 60 * 1000;
+
+    const timeSinceLastEmail =
+      Date.now() - latestToken.createdAt.getTime();
+
+    if (timeSinceLastEmail < cooldown) {
+      const remainingSeconds = Math.ceil(
+        (cooldown - timeSinceLastEmail) / 1000,
+      );
+
+      throw new BadRequestException(
+        `Please wait ${remainingSeconds} seconds before requesting another verification email`,
+      );
+    }
+  }
+
+  // 7. Generate new token and send email
+  const emailSent = await this.sendVerificationToken(
+    user.id,
+    user.email,
+  );
+
+  // 8. Check email delivery
+  if (!emailSent) {
+    throw new BadRequestException(
+      'Verification email could not be sent. Please try again later.',
+    );
+  }
+
+  return {
+    message: 'Verification email sent successfully',
+  };
+}
+
+
+
+
+
 async signup(signupDto: SignupDto) {
   const {
     username,
@@ -62,7 +281,7 @@ async signup(signupDto: SignupDto) {
     throw new ConflictException('Username already taken');
   }
 
-  // 3. Hash password
+  // 3. Hash password using Argon2id
   const hashedPassword = await hash(password, {
     type: argon2id,
   });
@@ -84,14 +303,26 @@ async signup(signupDto: SignupDto) {
         designation: true,
         department: true,
         role: true,
+        emailVerified: true,
         createdAt: true,
       },
     });
 
+    // 5. Generate token and send verification email
+    const emailSent = await this.sendVerificationToken(
+      user.id,
+      user.email,
+    );
+
+    // 6. Return registration response
     return {
-      message: 'Registration successful',
+      message: emailSent
+        ? 'Registration successful. Please check your email to verify your account.'
+        : 'Registration successful, but verification email could not be sent. Please request another verification email.',
+      verificationEmailSent: emailSent,
       user,
     };
+
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -105,6 +336,7 @@ async signup(signupDto: SignupDto) {
     throw error;
   }
 }
+
 
  
 async login(loginDto: LoginDto) {
