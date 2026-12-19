@@ -7,10 +7,12 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MailModule } from '../mail/mail.module.js';
 
 @Module({
   imports: [
     PrismaModule,
+    MailModule,
     PassportModule.register({
       defaultStrategy: 'jwt',
     }),

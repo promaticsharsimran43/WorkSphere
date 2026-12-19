@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import AuthLayout from "../../components/auth/AuthLayout";
+import AuthLayout from "../../components1/auth/AuthLayout";
 import { toast } from "sonner";
 
 export default function AdminLogin() {

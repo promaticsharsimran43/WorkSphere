@@ -5,6 +5,7 @@ import {
   BadRequestException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { MailService } from '../mail/mail.service.js';
 
 import { SignupDto } from './dto/signup.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -15,6 +16,9 @@ import { LoginDto } from './dto/login.dto.js';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 
+import { randomBytes, createHash } from 'crypto';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
+
 
 
 @Injectable()
@@ -23,6 +27,7 @@ constructor(
   private readonly prisma: PrismaService,
   private readonly jwtService: JwtService,
   private readonly configService: ConfigService,
+  private readonly mailService: MailService,
 ) {}
 
 async signup(signupDto: SignupDto) {
@@ -523,5 +528,164 @@ async logout(refreshToken: string) {
     message: 'Logout successful',
   };
 }
+
+async forgotPassword(email: string) {
+
+  // 1. Find user using email
+  const user = await this.prisma.user.findUnique({
+    where: { email },
+  });
+
+  // 2. Return a generic response if user does not exist
+  if (!user) {
+    return {
+      message: 'If the email exists, a password reset link has been sent.',
+    };
+  }
+
+  // 3. Generate a secure random token
+  const resetToken = randomBytes(32).toString('hex');
+
+  // 4. Hash token before storing it
+  const tokenHash = createHash('sha256')
+    .update(resetToken)
+    .digest('hex');
+
+  // 5. Set expiry to 15 minutes
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  // 6. Invalidate previous unused reset tokens
+  await this.prisma.passwordResetToken.updateMany({
+    where: {
+      userId: user.id,
+      usedAt: null,
+    },
+    data: {
+      usedAt: new Date(),
+    },
+  });
+
+  // 7. Save new reset token hash
+  await this.prisma.passwordResetToken.create({
+    data: {
+      tokenHash,
+      userId: user.id,
+      expiresAt,
+    },
+  });
+
+  // 8. Create reset link
+  const frontendUrl = this.configService.getOrThrow<string>(
+    'FRONTEND_URL',
+  );
+
+  const resetLink = `${frontendUrl}/employee/reset-password?token=${resetToken}`;
+
+  // 9. Send reset email
+  await this.mailService.sendPasswordResetEmail(
+    user.email,
+    resetLink,
+  );
+
+  return {
+    message: 'If the email exists, a password reset link has been sent.',
+  };
+}
+
+
+async resetPassword(dto: ResetPasswordDto) {
+  // 1. Check whether passwords match
+  if (dto.password !== dto.confirmPassword) {
+    throw new BadRequestException('Passwords do not match');
+  }
+
+  // 2. Hash the reset token using SHA-256
+  const tokenHash = createHash('sha256')
+    .update(dto.token)
+    .digest('hex');
+
+  // 3. Find the reset token in database
+  const resetToken = await this.prisma.passwordResetToken.findUnique({
+    where: {
+      tokenHash,
+    },
+  });
+
+  // 4. Validate token
+  if (
+    !resetToken ||
+    resetToken.usedAt ||
+    resetToken.expiresAt <= new Date()
+  ) {
+    throw new BadRequestException(
+      'Invalid or expired password reset token',
+    );
+  }
+
+  // 5. Hash new password using Argon2id
+  const hashedPassword = await hash(dto.password, {
+    type: argon2id,
+  });
+
+  // 6. Update password and consume token atomically
+  await this.prisma.$transaction(async (tx) => {
+    // Prevent token reuse, including simultaneous requests
+    const updatedToken = await tx.passwordResetToken.updateMany({
+      where: {
+        id: resetToken.id,
+        usedAt: null,
+        expiresAt: {
+          gt: new Date(),
+        },
+      },
+      data: {
+        usedAt: new Date(),
+      },
+    });
+
+    if (updatedToken.count !== 1) {
+      throw new BadRequestException(
+        'Invalid or expired password reset token',
+      );
+    }
+
+    // Update user's password
+    await tx.user.update({
+      where: {
+        id: resetToken.userId,
+      },
+      data: {
+        password: hashedPassword,
+      },
+    });
+
+    // Revoke existing sessions
+    await tx.session.updateMany({
+      where: {
+        userId: resetToken.userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+
+    // Revoke existing refresh tokens
+    await tx.refreshToken.updateMany({
+      where: {
+        userId: resetToken.userId,
+        revokedAt: null,
+      },
+      data: {
+        revokedAt: new Date(),
+      },
+    });
+  });
+
+  return {
+    message: 'Password reset successful',
+  };
+}
+
 
 }

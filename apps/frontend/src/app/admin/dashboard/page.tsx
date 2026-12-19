@@ -3,8 +3,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import AuthLayout from "../../components/auth/AuthLayout";
+import AuthLayout from "../../../components1/auth/AuthLayout";
 import { toast } from "sonner";
+
+import EmailInput from "@/app/components/common/EmailInput";
+import PasswordInput from "@/app/components/common/PasswordInput";
+import { handleEnterToNextField } from "../../../utils/formKeyboard";
 
 export default function AdminLogin() {
   const router = useRouter();
@@ -12,7 +16,6 @@ export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
 
   async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -74,48 +77,52 @@ export default function AdminLogin() {
       title="Admin Portal"
       subtitle="Sign in to manage WorkSphere."
     >
-      <form className="space-y-5" onSubmit={handleLogin}>
+      <form
+        className="space-y-5"
+        onSubmit={handleLogin}
+        onKeyDown={handleEnterToNextField}
+      >
 
+        {/* Email */}
         <div>
-          <label className="mb-2 block font-medium text-gray-700">
+          <label
+            htmlFor="email"
+            className="mb-2 block font-medium text-gray-700"
+          >
             Admin Email
           </label>
 
-          <input
-            type="email"
-            placeholder="admin@example.com"
-            required
+          <EmailInput
+            id="email"
+            name="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={setEmail}
+            placeholder="admin@example.com"
             className="w-full rounded-full border border-gray-300 px-4 py-3 outline-none focus:border-[#2452b5]"
           />
         </div>
 
+        {/* Password */}
         <div>
-          <label className="mb-2 block font-medium text-gray-700">
+          <label
+            htmlFor="password"
+            className="mb-2 block font-medium text-gray-700"
+          >
             Password
           </label>
 
-          <div className="relative">
-            <input
-              type={showPassword ? "text" : "password"}
-              placeholder="Enter admin password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-full border border-gray-300 px-4 py-3 pr-16 outline-none focus:border-[#2452b5]"
-            />
-
-            <button
-              type="button"
-              onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-sm text-[#2452b5]"
-            >
-              {showPassword ? "Hide" : "Show"}
-            </button>
-          </div>
+          <PasswordInput
+            id="password"
+            name="password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Enter admin password"
+            autoComplete="current-password"
+            className="w-full rounded-full border border-gray-300 px-4 py-3 pr-16 outline-none focus:border-[#2452b5]"
+          />
         </div>
 
+        {/* Login Button */}
         <button
           type="submit"
           disabled={loading}

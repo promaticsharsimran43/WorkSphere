@@ -4,21 +4,64 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import AuthLayout from "../../../components/auth/AuthLayout";
+import AuthLayout from "../../../components1/auth/AuthLayout";
 import { toast } from "sonner";
+
+import { useFormValidation } from "../../../hooks/useFormValidation";
+import { validateEmail } from "../../../utils/validation";
+import { handleEnterToNextField } from "../../../utils/formKeyboard";
+
+import EmailInput from "@/app/components/common/EmailInput";
+import PasswordInput from "@/app/components/common/PasswordInput";
 
 export default function EmployeeLogin() {
   const router = useRouter();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function handleLogin(e: React.FormEvent<HTMLFormElement>) {
+  const {
+    values,
+    errors,
+    touched,
+    isValid,
+    setFieldValue,
+    setFieldTouched,
+  } = useFormValidation(
+    {
+      email: "",
+      password: "",
+    },
+    {
+      email: (value) => validateEmail(value),
+      password: (value) =>
+        value.trim() ? "" : "Password is required.",
+    }
+  );
+
+  const fieldClass = (field: "email" | "password") => {
+    const base =
+      "w-full rounded-full border px-4 py-3 outline-none transition-colors focus:border-[#2452b5]";
+
+    if (!touched[field]) {
+      return `${base} border-gray-300`;
+    }
+
+    if (errors[field]) {
+      return `${base} border-red-500 focus:border-red-500`;
+    }
+
+    return `${base} border-green-500 focus:border-green-500`;
+  };
+
+  async function handleLogin(
+    e: React.FormEvent<HTMLFormElement>
+  ) {
     e.preventDefault();
 
-    if (!email.trim() || !password) {
-      toast.warning("Please fill in all required fields.");
+    if (!isValid) {
+      setFieldTouched("email");
+      setFieldTouched("password");
+      toast.warning("Please correct the validation errors.");
       return;
     }
 
@@ -33,8 +76,8 @@ export default function EmployeeLogin() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            email,
-            password,
+            email: values.email,
+            password: values.password,
           }),
         }
       );
@@ -50,14 +93,12 @@ export default function EmployeeLogin() {
         return;
       }
 
-      // Store tokens for the current browser session
       sessionStorage.setItem("access_token", data.access_token);
       sessionStorage.setItem("refresh_token", data.refresh_token);
       sessionStorage.setItem("user", JSON.stringify(data.user));
 
       toast.success(data.message || "Login successful!");
 
-      // Redirect according to user role
       if (data.user.role === "ADMIN") {
         router.replace("/admin/dashboard");
       } else {
@@ -65,7 +106,9 @@ export default function EmployeeLogin() {
       }
     } catch (error) {
       console.error("Login error:", error);
-      toast.error("Unable to connect to the server. Please try again.");
+      toast.error(
+        "Unable to connect to the server. Please try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -76,27 +119,44 @@ export default function EmployeeLogin() {
       title="Welcome back!"
       subtitle="Keep all your credentials safe."
     >
-      <form className="space-y-5" onSubmit={handleLogin}>
+      <form
+        className="space-y-5"
+        onSubmit={handleLogin}
+        onKeyDown={handleEnterToNextField}
+      >
+
         {/* Email */}
         <div>
           <label className="mb-2 block text-gray-700 font-medium">
             Email Address
           </label>
 
-          <input
-            type="email"
+          <EmailInput
+            id="email"
+            name="email"
+            value={values.email}
+            onChange={(value) =>
+              setFieldValue("email", value)
+            }
+            onBlur={() => setFieldTouched("email")}
             placeholder="email@example.com"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full rounded-full border border-gray-300 px-4 py-3 outline-none focus:border-[#2452b5]"
+            className={fieldClass("email")}
           />
+
+          {touched.email && errors.email && (
+            <p className="mt-1 ml-3 text-sm text-red-500">
+              {errors.email}
+            </p>
+          )}
         </div>
 
         {/* Password */}
         <div>
           <div className="mb-2 flex justify-between items-center">
-            <label className="text-gray-700 font-medium">
+            <label
+              htmlFor="password"
+              className="text-gray-700 font-medium"
+            >
               Password
             </label>
 
@@ -108,21 +168,31 @@ export default function EmployeeLogin() {
             </Link>
           </div>
 
-          <input
-            type="password"
+          <PasswordInput
+            id="password"
+            name="password"
+            value={values.password}
+            onChange={(value) =>
+              setFieldValue("password", value)
+            }
+            onBlur={() => setFieldTouched("password")}
             placeholder="Your password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-full border border-gray-300 px-4 py-3 outline-none focus:border-[#2452b5]"
+            autoComplete="current-password"
+            className={`${fieldClass("password")} pr-14`}
           />
+
+          {touched.password && errors.password && (
+            <p className="mt-1 ml-3 text-sm text-red-500">
+              {errors.password}
+            </p>
+          )}
         </div>
 
         {/* Login Button */}
         <button
           type="submit"
-          disabled={loading}
-          className="w-full rounded-full bg-[#2452d1] py-3 font-semibold text-white transition hover:bg-[#1943b5] disabled:opacity-60"
+          disabled={!isValid || loading}
+          className="w-full rounded-full bg-[#2452d1] py-3 font-semibold text-white transition hover:bg-[#1943b5] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {loading ? "Logging in..." : "Login"}
         </button>
