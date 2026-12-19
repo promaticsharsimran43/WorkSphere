@@ -5,12 +5,17 @@ import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { UseGuards, Get, Req } from '@nestjs/common';
+import { UseGuards, Get, Req, HttpCode,HttpStatus, } from '@nestjs/common';
 import { Request } from 'express';
+import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
+import { MailService } from '../mail/mail.service.js';
+import { ResetPasswordDto } from './dto/reset-password.dto.js';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(private readonly authService: AuthService,
+    private readonly mailService: MailService,
+  ) {}
 
   @Post('signup')
   async signup(@Body() body: SignupDto) {
@@ -46,5 +51,36 @@ getProfile(@Req() req: any) {
     async logout(@Body() body: RefreshTokenDto) {
       return this.authService.logout(body.refresh_token);
       }
+
+@Post('forgot-password')
+@HttpCode(HttpStatus.OK)
+async forgotPassword(@Body() dto: ForgotPasswordDto) {
+  return this.authService.forgotPassword(dto.email);
+}
+
+//test mail
+// @Post('test-email')
+// async testEmail(@Body('email') email: string) {
+//   await this.mailService.sendPasswordResetEmail(
+//     email,
+//     'http://localhost:3000/employee/reset-password?token=test-token',
+//   );
+
+//   return {
+//     message: 'Test email sent successfully',
+//   };
+// }
+
+// Change the reset link to your frontend URL
+// In auth.service.ts, find where you create the reset link. It should look similar to:
+// const resetLink =
+//   `${this.configService.get('FRONTEND_URL')}/employee/reset-password?token=${resetToken}`;
+
+@Post('reset-password')
+async resetPassword(
+  @Body() body: ResetPasswordDto,
+) {
+  return this.authService.resetPassword(body);
+}
 
 }
