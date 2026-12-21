@@ -19,6 +19,7 @@ import { Request } from 'express';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { MailService } from '../mail/mail.service.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('auth')
 export class AuthController {
@@ -32,6 +33,12 @@ export class AuthController {
   }
 
  @Post('login')
+ @Throttle({
+  default: {
+    limit: 5,
+    ttl: 60000,
+  },
+})
 async login(@Body() body: LoginDto) {
   console.log('Login email received:', body?.email);
   console.log('Login body keys:', Object.keys(body ?? {}));

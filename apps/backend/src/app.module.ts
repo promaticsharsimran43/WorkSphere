@@ -1,5 +1,8 @@
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+
 import { PrismaModule } from './prisma/prisma.module.js';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
@@ -10,23 +13,29 @@ import { ConfigModule } from '@nestjs/config';
 import { AdminModule } from './admin/admin.module.js';
 import Joi from 'joi';
 
-
-export const { ObserveModule, ObserveInstrument } = createObserveModule();
+export const { ObserveModule, ObserveInstrument } =
+  createObserveModule();
 
 @Module({
   imports: [
-   ConfigModule.forRoot({
-  isGlobal: true,
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: Joi.object({
+        PORT: Joi.number().default(3001),
+        DATABASE_URL: Joi.string().required(),
+      }),
+    }),
 
-  validationSchema: Joi.object({
-    PORT: Joi.number().default(3001),
+    // Global rate-limiting configuration
+    ThrottlerModule.forRoot([
+      {
+        ttl: 60000,
+        limit: 10,
+      },
+    ]),
 
-    DATABASE_URL: Joi.string().required(),
-  }),
-}),
     PrismaModule,
     UsersModule,
-    
 
     ObserveModule.forRoot({
       appKey: process.env.OBSERVE_APP_KEY ?? 'YOUR_APP_KEY',
@@ -35,12 +44,19 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
 
     AuthModule,
-
     AdminModule,
   ],
 
   controllers: [AppController],
-  providers: [AppService],
+
+  providers: [
+    AppService,
+
+    // Apply throttling globally
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}
-

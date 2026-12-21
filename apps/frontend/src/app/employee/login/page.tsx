@@ -18,6 +18,9 @@ export default function EmployeeLogin() {
   const router = useRouter();
 
   const [loading, setLoading] = useState(false);
+  const [showResendVerification, setShowResendVerification] =
+    useState(false);
+  const [resending, setResending] = useState(false);
 
   const {
     values,
@@ -53,6 +56,54 @@ export default function EmployeeLogin() {
     return `${base} border-green-500 focus:border-green-500`;
   };
 
+  // Resend email verification
+  const handleResendVerification = async () => {
+    if (!values.email.trim()) {
+      toast.error("Please enter your email address.");
+      return;
+    }
+
+    setResending(true);
+
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/auth/resend-verification`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            email: values.email,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const message = Array.isArray(data.message)
+          ? data.message.join(", ")
+          : data.message || "Unable to resend verification email.";
+
+        throw new Error(message);
+      }
+
+      toast.success(
+        data.message || "Verification email sent successfully."
+      );
+
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong."
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
   async function handleLogin(
     e: React.FormEvent<HTMLFormElement>
   ) {
@@ -66,6 +117,7 @@ export default function EmployeeLogin() {
     }
 
     setLoading(true);
+    setShowResendVerification(false);
 
     try {
       const response = await fetch(
@@ -89,6 +141,18 @@ export default function EmployeeLogin() {
           ? data.message.join(", ")
           : data.message || "Login failed. Please try again.";
 
+        // Detect email verification errors
+        const normalizedMessage = message.toLowerCase();
+
+        const isEmailNotVerified =
+          /email.*(not verified|unverified)|verify.*email|email.*verification/i.test(
+            normalizedMessage
+          );
+
+        if (isEmailNotVerified) {
+          setShowResendVerification(true);
+        }
+
         toast.error(message);
         return;
       }
@@ -104,8 +168,10 @@ export default function EmployeeLogin() {
       } else {
         router.replace("/employee/dashboard");
       }
+
     } catch (error) {
       console.error("Login error:", error);
+
       toast.error(
         "Unable to connect to the server. Please try again."
       );
@@ -135,9 +201,10 @@ export default function EmployeeLogin() {
             id="email"
             name="email"
             value={values.email}
-            onChange={(value) =>
-              setFieldValue("email", value)
-            }
+            onChange={(value) => {
+              setFieldValue("email", value);
+              setShowResendVerification(false);
+            }}
             onBlur={() => setFieldTouched("email")}
             placeholder="email@example.com"
             className={fieldClass("email")}
@@ -196,6 +263,26 @@ export default function EmployeeLogin() {
         >
           {loading ? "Logging in..." : "Login"}
         </button>
+
+        {/* Resend Verification Button */}
+        {showResendVerification && (
+          <div className="text-center">
+            <p className="mb-2 text-sm text-gray-600">
+              Your email address is not verified yet.
+            </p>
+
+            <button
+              type="button"
+              onClick={handleResendVerification}
+              disabled={resending}
+              className="text-sm font-semibold text-[#2452b5] hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {resending
+                ? "Sending verification email..."
+                : "Resend Verification Email"}
+            </button>
+          </div>
+        )}
 
         {/* Divider */}
         <div className="flex items-center gap-4">
