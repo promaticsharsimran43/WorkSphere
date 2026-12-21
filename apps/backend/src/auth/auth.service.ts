@@ -4,6 +4,9 @@ import {
   ConflictException,
   BadRequestException,
   UnauthorizedException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
 } from '@nestjs/common';
 import { MailService } from '../mail/mail.service.js';
 
@@ -339,8 +342,14 @@ async signup(signupDto: SignupDto) {
 
 
  
+
+
+
 async login(loginDto: LoginDto) {
   const { email, password } = loginDto;
+
+  const MAX_FAILED_ATTEMPTS = 5;
+  const LOCK_DURATION = 15 * 60 * 1000;
 
   // 1. Find user by email
   const user = await this.prisma.user.findUnique({
@@ -348,34 +357,130 @@ async login(loginDto: LoginDto) {
   });
 
   if (!user) {
-    throw new UnauthorizedException('Invalid email or password');
+    throw new UnauthorizedException(
+      'Invalid email or password',
+    );
   }
 
-  // 2. Verify password using Argon2
+  // 2. Check whether account is currently locked
+  const now = new Date();
+
+  if (user.lockedUntil && user.lockedUntil > now) {
+   throw new HttpException(
+  'Too many failed login attempts. Please try again later.',
+  HttpStatus.TOO_MANY_REQUESTS,
+);
+  }
+
+  // 3. Reset an expired account lock
+  if (user.lockedUntil && user.lockedUntil <= now) {
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+    });
+  }
+
+  // 4. Verify password using Argon2
   let isPasswordValid = false;
 
   try {
-    isPasswordValid = await verify(user.password, password);
+    isPasswordValid = await verify(
+      user.password,
+      password,
+    );
   } catch {
-    throw new UnauthorizedException('Invalid email or password');
+    throw new UnauthorizedException(
+      'Invalid email or password',
+    );
   }
 
+  // 5. Handle incorrect password
   if (!isPasswordValid) {
-    throw new UnauthorizedException('Invalid email or password');
+    const updatedUser = await this.prisma.$transaction(
+      async (tx) => {
+        const updated = await tx.user.update({
+          where: { id: user.id },
+          data: {
+            failedLoginAttempts: {
+              increment: 1,
+            },
+          },
+          select: {
+            failedLoginAttempts: true,
+          },
+        });
+
+        // 6. Lock account after five failed attempts
+        if (
+          updated.failedLoginAttempts >=
+          MAX_FAILED_ATTEMPTS
+        ) {
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              lockedUntil: new Date(
+                Date.now() + LOCK_DURATION,
+              ),
+            },
+          });
+        }
+
+        return updated;
+      },
+    );
+
+    if (
+      updatedUser.failedLoginAttempts >=
+      MAX_FAILED_ATTEMPTS
+    ) {
+      throw new HttpException(
+  'Too many failed login attempts. Your account is temporarily locked for 15 minutes.',
+  HttpStatus.TOO_MANY_REQUESTS,
+);
+    }
+
+    throw new UnauthorizedException(
+      'Invalid email or password',
+    );
   }
 
-  // 3. Generate unique session ID and refresh token ID
+  // 7. Check employee email verification
+  // Admin login remains unaffected.
+  if (
+    user.role === 'EMPLOYEE' &&
+    !user.emailVerified
+  ) {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'EMAIL_NOT_VERIFIED',
+      message: 'Please verify your email before logging in.',
+    });
+  }
+
+  // 8. Reset failed attempts after successful authentication
+  await this.prisma.user.update({
+    where: { id: user.id },
+    data: {
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+  });
+
+  // 9. Generate unique session ID and refresh token ID
   const sessionId = randomUUID();
   const jti = randomUUID();
 
-  // 4. Generate access token payload
+  // 10. Generate access token payload
   const accessPayload = {
     sub: user.id,
     email: user.email,
     role: user.role,
   };
 
-  // 5. Generate refresh token payload
+  // 11. Generate refresh token payload
   const refreshPayload = {
     sub: user.id,
     email: user.email,
@@ -384,28 +489,33 @@ async login(loginDto: LoginDto) {
     jti,
   };
 
-  // 6. Generate access token
-  const accessToken = await this.jwtService.signAsync(accessPayload);
+  // 12. Generate access token
+  const accessToken = await this.jwtService.signAsync(
+    accessPayload,
+  );
 
-  // 7. Generate refresh token
-  const refreshToken = await this.jwtService.signAsync(refreshPayload, {
-    secret: this.configService.getOrThrow<string>(
-      'JWT_REFRESH_SECRET',
-    ),
-    expiresIn: '7d',
-  });
+  // 13. Generate refresh token
+  const refreshToken = await this.jwtService.signAsync(
+    refreshPayload,
+    {
+      secret: this.configService.getOrThrow<string>(
+        'JWT_REFRESH_SECRET',
+      ),
+      expiresIn: '7d',
+    },
+  );
 
-  // 8. Hash refresh token
+  // 14. Hash refresh token
   const hashedRefreshToken = await hash(refreshToken, {
     type: argon2id,
   });
 
-  // 9. Calculate session and refresh token expiry
+  // 15. Calculate session and refresh token expiry
   const expiresAt = new Date(
     Date.now() + 7 * 24 * 60 * 60 * 1000,
   );
 
-  // 10. Create session and refresh token automically
+  // 16. Create session and refresh token atomically
   await this.prisma.$transaction(async (tx) => {
     await tx.session.create({
       data: {
@@ -426,7 +536,7 @@ async login(loginDto: LoginDto) {
     });
   });
 
-  // 11. Return tokens and safe user details
+  // 17. Return tokens and safe user details
   return {
     message: 'Login successful',
     access_token: accessToken,
@@ -441,6 +551,9 @@ async login(loginDto: LoginDto) {
     },
   };
 }
+
+
+
 
 
 async refresh(refreshToken: string) {
