@@ -28,13 +28,12 @@ model User {
   updatedAt DateTime @updatedAt
 
   failedLoginAttempts Int       @default(0)
-lockedUntil         DateTime?
+  lockedUntil         DateTime?
 
   refreshTokens           RefreshToken[]
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
-  
 }
 
 model Session {
