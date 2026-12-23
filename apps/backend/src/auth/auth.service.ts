@@ -23,9 +23,6 @@ import {
   randomUUID,
   randomBytes,
   createHash,
-  createHmac,
-  randomInt,
-  timingSafeEqual,
 } from 'crypto';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { TwilioService } from '../twilio/twilio.service.js';
@@ -257,64 +254,28 @@ async resendVerification(email: string) {
   };
 }
 
-private hashPhoneOtp(phone: string, otp: string): string {
-  const secret = this.configService.getOrThrow<string>(
-    'OTP_HASH_SECRET',
-  );
 
-  return createHmac('sha256', secret)
-    .update(`${phone}:${otp}`)
-    .digest('hex');
-}
-
-
-//enerates a six-digit OTP, saves its hash in PostgreSQL and sends the actual OTP through Twilio.
+// Send phone OTP using Twilio Verify
 private async sendPhoneOtp(
-  userId: number,
   phone: string,
 ): Promise<boolean> {
-  // 1. Generate secure six-digit OTP
-  const otp = randomInt(100000, 1000000).toString();
-
-  // 2. Hash OTP
-  const otpHash = this.hashPhoneOtp(phone, otp);
-
-  // 3. Set expiry to five minutes
-  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-
-  // 4. Save OTP verification record
-  const verification = await this.prisma.phoneVerification.create({
-    data: {
-      userId,
-      phone,
-      otpHash,
-      expiresAt,
-    },
-  });
-
-  // 5. Send SMS through Twilio
   try {
-    await this.twilioService.sendSms(
-      phone,
-      `Your WorkSphere verification code is ${otp}. It expires in 5 minutes.`,
-    );
-
+    await this.twilioService.sendVerificationCode(phone);
     return true;
-  } catch {
-    // Expire OTP if SMS delivery fails
-    await this.prisma.phoneVerification.update({
-      where: { id: verification.id },
-      data: { expiresAt: new Date() },
-    });
-
+  } catch (error) {
+    console.error('Phone OTP sending failed:', error);
     return false;
   }
 }
 
-//resend phone otp 
-
+// Resend phone OTP
 async resendPhoneOtp(phone: string) {
-  // 1. Find user by phone number
+  if (!phone || !phone.trim()) {
+    throw new BadRequestException(
+      'Phone number is required',
+    );
+  }
+
   const user = await this.prisma.user.findUnique({
     where: { phone },
   });
@@ -325,42 +286,13 @@ async resendPhoneOtp(phone: string) {
     );
   }
 
-  // 2. Check phone verification status
   if (user.isPhoneVerified) {
     throw new BadRequestException(
       'Phone number is already verified',
     );
   }
 
-  // 3. Find latest OTP
-  const latestOtp =
-    await this.prisma.phoneVerification.findFirst({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'desc' },
-    });
-
-  // 4. Apply 60-second cooldown
-  if (latestOtp) {
-    const cooldown = 60 * 1000;
-    const elapsed =
-      Date.now() - latestOtp.createdAt.getTime();
-
-    if (elapsed < cooldown) {
-      const remaining = Math.ceil(
-        (cooldown - elapsed) / 1000,
-      );
-
-      throw new BadRequestException(
-        `Please wait ${remaining} seconds before requesting another OTP`,
-      );
-    }
-  }
-
-  // 5. Generate and send new OTP
-  const sent = await this.sendPhoneOtp(
-    user.id,
-    phone,
-  );
+  const sent = await this.sendPhoneOtp(phone);
 
   if (!sent) {
     throw new BadRequestException(
@@ -373,114 +305,74 @@ async resendPhoneOtp(phone: string) {
   };
 }
 
-//verify phone otp
-
+// Verify phone OTP
 async verifyPhoneOtp(phone: string, otp: string) {
-  // 1. Find user
+  if (!phone || !phone.trim()) {
+    throw new BadRequestException(
+      'Phone number is required',
+    );
+  }
+
+  if (!otp || !otp.trim()) {
+    throw new BadRequestException(
+      'Verification code is required',
+    );
+  }
+
   const user = await this.prisma.user.findUnique({
     where: { phone },
   });
 
   if (!user) {
     throw new BadRequestException(
-      'Invalid phone number or OTP',
+      'Invalid phone number or verification code',
     );
   }
 
-  // 2. Check whether phone is already verified
   if (user.isPhoneVerified) {
     throw new BadRequestException(
       'Phone number is already verified',
     );
   }
 
-  // 3. Get latest OTP
-  const verification =
-    await this.prisma.phoneVerification.findFirst({
-      where: { userId: user.id },
-      orderBy: { createdAt: 'desc' },
-    });
+  // Ask Twilio Verify to validate the submitted OTP
+  const isValid = await this.twilioService.verifyCode(
+    phone,
+    otp,
+  );
 
-  // 4. Validate OTP record
-  if (
-    !verification ||
-    verification.verifiedAt ||
-    verification.expiresAt <= new Date() ||
-    verification.attempts >= 5
-  ) {
+  if (!isValid) {
     throw new BadRequestException(
-      'OTP is invalid or expired. Please request a new OTP.',
+      'Incorrect or expired verification code',
     );
   }
 
-  // 5. Hash submitted OTP
-  const submittedHash = this.hashPhoneOtp(phone, otp);
-
-  // 6. Compare hashes safely
-  const submittedBuffer = Buffer.from(
-    submittedHash,
-    'hex',
-  );
-
-  const storedBuffer = Buffer.from(
-    verification.otpHash,
-    'hex',
-  );
-
-  const isValid =
-    submittedBuffer.length === storedBuffer.length &&
-    timingSafeEqual(submittedBuffer, storedBuffer);
-
-  // 7. Handle incorrect OTP
-  if (!isValid) {
-    await this.prisma.phoneVerification.updateMany({
-      where: {
-        id: verification.id,
-        verifiedAt: null,
-        expiresAt: { gt: new Date() },
-        attempts: { lt: 5 },
-      },
-      data: {
-        attempts: { increment: 1 },
-      },
-    });
-
-    throw new BadRequestException('Incorrect OTP');
-  }
-
-  // 8. Verify phone and consume OTP atomically
-  await this.prisma.$transaction(async (tx) => {
-    const updated = await tx.phoneVerification.updateMany({
-      where: {
-        id: verification.id,
-        verifiedAt: null,
-        expiresAt: { gt: new Date() },
-        attempts: { lt: 5 },
-      },
-      data: {
-        verifiedAt: new Date(),
-      },
-    });
-
-    if (updated.count !== 1) {
-      throw new BadRequestException(
-        'OTP is invalid, expired or already used',
-      );
-    }
-
-    // 9. Update user's phone verification status
-    await tx.user.update({
-      where: { id: user.id },
-      data: {
-        isPhoneVerified: true,
-      },
-    });
+  // Update phone verification status
+  const updated = await this.prisma.user.updateMany({
+    where: {
+      id: user.id,
+      isPhoneVerified: false,
+    },
+    data: {
+      isPhoneVerified: true,
+    },
   });
+
+  if (updated.count !== 1) {
+    throw new BadRequestException(
+      'Phone number is already verified',
+    );
+  }
 
   return {
     message: 'Phone number verified successfully',
   };
 }
+
+
+
+//enerates a six-digit OTP, saves its hash in PostgreSQL and sends the actual OTP through Twilio.
+
 
 
 
@@ -569,9 +461,10 @@ async signup(signupDto: SignupDto) {
     );
 
     // 6. Send phone OTP
-    const phoneOtpSent = user.phone
-      ? await this.sendPhoneOtp(user.id, user.phone)
-      : false;
+ // 6. Send phone OTP using Twilio Verify
+const phoneOtpSent = user.phone
+  ? await this.sendPhoneOtp(user.phone)
+  : false;
 
     // 7. Return signup response
     return {

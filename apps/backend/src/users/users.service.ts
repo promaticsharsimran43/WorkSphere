@@ -40,34 +40,36 @@ export class UsersService {
 
   // Create user
   async create(data: {
-  name: string;
-  username: string;
-  email: string;
-  password: string;
-  designation: string;
-  department: string;
-}) {
-  const hashedPassword = await hash(data.password, {
-    type: argon2id,
-  });
+    username: string;
+    email: string;
+    password: string;
+    designation: string;
+    department: string;
+  }) {
+    const hashedPassword = await hash(data.password, {
+      type: argon2id,
+    });
 
-  return this.prisma.user.create({
-    data: {
-      ...data,
-      password: hashedPassword,
-    },
-    select: {
-      id: true,
-      name: true,
-      username: true,
-      email: true,
-      designation: true,
-      department: true,
-      role: true,
-      createdAt: true,
-    },
-  });
-}
+    return this.prisma.user.create({
+      data: {
+        username: data.username,
+        email: data.email,
+        password: hashedPassword,
+        designation: data.designation,
+        department: data.department,
+      },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        designation: true,
+        department: true,
+        role: true,
+        createdAt: true,
+      },
+    });
+  }
+
   // Update user
   async update(
     id: number,
