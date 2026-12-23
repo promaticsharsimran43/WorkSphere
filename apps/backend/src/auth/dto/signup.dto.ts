@@ -7,7 +7,7 @@ import {
   MaxLength,
   Matches,
   IsIn,
-  Validate,
+  IsPhoneNumber,
 } from 'class-validator';
 import { Match } from './match.decorator.js';
 
@@ -47,6 +47,11 @@ export class SignupDto {
   ])
   department: string;
 
+ @IsPhoneNumber('IN', {
+  message: 'Please enter a valid Indian phone number with country code, e.g. +919876543210',
+})
+phone: string;
+
   @IsString()
   @MinLength(8)
   @MaxLength(64)
@@ -62,7 +67,7 @@ export class SignupDto {
   @IsString()
   @IsNotEmpty()
   @Match('password', {
-  message: 'Confirm password must match password',
-})
-confirmPassword!: string;
+    message: 'Confirm password must match password',
+  })
+  confirmPassword!: string;
 }

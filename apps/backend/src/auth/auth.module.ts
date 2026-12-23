@@ -8,11 +8,13 @@ import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MailModule } from '../mail/mail.module.js';
+import { TwilioModule } from '../twilio/twilio.module.js';
 
 @Module({
   imports: [
     PrismaModule,
     MailModule,
+     TwilioModule,
     PassportModule.register({
       defaultStrategy: 'jwt',
     }),

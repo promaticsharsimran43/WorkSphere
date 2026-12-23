@@ -20,6 +20,8 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { MailService } from '../mail/mail.service.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { Throttle } from '@nestjs/throttler';
+import { ResendPhoneOtpDto } from './dto/send-otp.dto.js';
+import { VerifyPhoneOtpDto } from './dto/verify-otp.dto.js';
 
 @Controller('auth')
 export class AuthController {
@@ -112,6 +114,20 @@ async resendVerification(
 ) {
   return this.authService.resendVerification(email);
 }
+
+@Post('resend-phone-otp')
+resendPhoneOtp(@Body() dto: ResendPhoneOtpDto) {
+  return this.authService.resendPhoneOtp(dto.phone);
+}
+
+@Post('verify-phone-otp')
+verifyPhoneOtp(@Body() dto: VerifyPhoneOtpDto) {
+  return this.authService.verifyPhoneOtp(
+    dto.phone,
+    dto.otp,
+  );
+}
+
 
 }
 
