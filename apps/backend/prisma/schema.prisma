@@ -8,37 +8,49 @@ datasource db {
 }
 
 enum UserRole {
-  EMPLOYEE
-  CEO
+  USER
+  ADMIN
 }
 
 model User {
   id          Int      @id @default(autoincrement())
   username    String   @unique
   email       String   @unique
-  designation String
-  department  String
-  password    String
-  role        UserRole @default(EMPLOYEE)
+  designation String?
+  department  String?
+  password    String?
 
-  // Email verification status
+  // Role-based access control
+  role UserRole @default(USER)
+
+  // Google OAuth
+  googleId String? @unique
+
+  // Account status
+  isBlocked Boolean @default(false)
+
+  // Email verification
   emailVerified Boolean @default(false)
 
   // Phone verification
-  phone           String? @unique
-  isPhoneVerified Boolean @default(false)
+  phone           String?  @unique
+  isPhoneVerified Boolean  @default(false)
+
+  // Login protection
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  failedLoginAttempts Int       @default(0)
-  lockedUntil         DateTime?
-
+  // Relations
   refreshTokens           RefreshToken[]
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
-  phoneVerifications      PhoneVerification[]
+
+  @@index([role])
+  @@index([isBlocked])
 }
 
 model Session {
@@ -92,28 +104,13 @@ model PasswordResetToken {
 
 model EmailVerificationToken {
   id        Int       @id @default(autoincrement())
-  tokenHash String    @unique
+  tokenHash String   @unique
   userId    Int
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-}
-
-model PhoneVerification {
-  id         Int       @id @default(autoincrement())
-  userId     Int
-  phone      String
-  otpHash    String
-  attempts   Int       @default(0)
-  expiresAt  DateTime
-  verifiedAt DateTime?
-  createdAt  DateTime  @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, createdAt])
 }

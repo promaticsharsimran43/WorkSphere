@@ -22,6 +22,7 @@ import { ResetPasswordDto } from './dto/reset-password.dto.js';
 import { Throttle } from '@nestjs/throttler';
 import { ResendPhoneOtpDto } from './dto/send-otp.dto.js';
 import { VerifyPhoneOtpDto } from './dto/verify-otp.dto.js';
+import { GoogleAuthGuard } from './google-auth.guard.js';
 
 @Controller('auth')
 export class AuthController {
@@ -52,6 +53,35 @@ async login(@Body() body: LoginDto) {
 // async login(@Body() body: LoginDto) {
 //   return this.authService.login(body);
 // }
+
+
+// Start Google OAuth login
+@Get('google')
+@UseGuards(GoogleAuthGuard)
+googleLogin() {
+  // Passport redirects the user to Google.
+}
+
+// Google OAuth callback
+@Get('google/callback')
+@UseGuards(GoogleAuthGuard)
+async googleLoginCallback(
+  @Req()
+  req: Request & {
+    user: {
+      googleId: string;
+      email: string;
+      emailVerified: boolean;
+      firstName?: string | null;
+      lastName?: string | null;
+      picture?: string | null;
+    };
+  },
+) {
+  return this.authService.googleLogin(req.user);
+}
+
+
 @Post('refresh')
 refresh(@Body() body: RefreshTokenDto) {
   return this.authService.refresh(body.refresh_token);

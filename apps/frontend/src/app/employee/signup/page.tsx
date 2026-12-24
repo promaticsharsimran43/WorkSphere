@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -21,6 +22,7 @@ import {
 type FieldName =
   | "username"
   | "email"
+  | "phone"
   | "designation"
   | "department"
   | "password"
@@ -31,6 +33,7 @@ export default function EmployeeSignup() {
 
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
   const [department, setDepartment] = useState("");
   const [password, setPassword] = useState("");
@@ -39,6 +42,7 @@ export default function EmployeeSignup() {
   const [touched, setTouched] = useState<Record<FieldName, boolean>>({
     username: false,
     email: false,
+    phone: false,
     designation: false,
     department: false,
     password: false,
@@ -54,9 +58,25 @@ export default function EmployeeSignup() {
     }));
   };
 
+  // Expected format: +919876543210
+  const validatePhone = (value: string) => {
+    const indianPhoneRegex = /^\+91[6-9]\d{9}$/;
+
+    if (!value.trim()) {
+      return "Phone number is required.";
+    }
+
+    if (!indianPhoneRegex.test(value.trim())) {
+      return "Enter a valid Indian number with country code, e.g. +919876543210.";
+    }
+
+    return "";
+  };
+
   const errors: Record<FieldName, string> = {
     username: validateUsername(username),
     email: validateEmail(email),
+    phone: validatePhone(phone),
     designation: designation ? "" : "Please select a designation.",
     department: department ? "" : "Please select a department.",
     password: validatePassword(password),
@@ -71,18 +91,17 @@ export default function EmployeeSignup() {
   );
 
   const fieldClass = (field: FieldName) => {
-    const hasValue =
-      field === "username"
-        ? username.trim() !== ""
-        : field === "email"
-          ? email.trim() !== ""
-          : field === "designation"
-            ? designation !== ""
-            : field === "department"
-              ? department !== ""
-              : field === "password"
-                ? password !== ""
-                : confirmPassword !== "";
+    const values: Record<FieldName, string> = {
+      username,
+      email,
+      phone,
+      designation,
+      department,
+      password,
+      confirmPassword,
+    };
+
+    const hasValue = values[field].trim() !== "";
 
     const base =
       "w-full rounded-full border px-4 py-3 outline-none transition-colors focus:border-[#2452b5]";
@@ -117,6 +136,17 @@ export default function EmployeeSignup() {
   ) {
     e.preventDefault();
 
+    // Mark all fields as touched when submitting
+    setTouched({
+      username: true,
+      email: true,
+      phone: true,
+      designation: true,
+      department: true,
+      password: true,
+      confirmPassword: true,
+    });
+
     if (!isFormValid) {
       toast.warning("Please correct all validation errors.");
       return;
@@ -133,8 +163,9 @@ export default function EmployeeSignup() {
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            username,
-            email,
+            username: username.trim(),
+            email: email.trim(),
+            phone: phone.trim(),
             designation,
             department,
             password,
@@ -154,8 +185,21 @@ export default function EmployeeSignup() {
         return;
       }
 
-      toast.success(data.message || "Account created successfully!");
-      router.replace("/employee/login");
+      // Signup creates the account and attempts to send the first OTP.
+      if (data.phoneOtpSent) {
+        toast.success(
+          "Account created! Verification OTP sent to your phone."
+        );
+      } else {
+        toast.warning(
+          "Account created, but OTP could not be sent. You can resend it on the verification page."
+        );
+      }
+
+      // Continue to phone verification in either case.
+      router.replace(
+        `/employee/verify-phone?phone=${encodeURIComponent(phone.trim())}`
+      );
     } catch (error) {
       console.error("Signup error:", error);
       toast.error(
@@ -181,18 +225,18 @@ export default function EmployeeSignup() {
             Username
           </label>
 
-         <FormInput
-  name="username"
-  value={username}
-  onChange={(value) => {
-    setUsername(value);
-    touchField("username");
-  }}
-  onBlur={() => touchField("username")}
-  placeholder="Enter username"
-  className={fieldClass("username")}
-  autoComplete="username"
-/>
+          <FormInput
+            name="username"
+            value={username}
+            onChange={(value) => {
+              setUsername(value);
+              touchField("username");
+            }}
+            onBlur={() => touchField("username")}
+            placeholder="Enter username"
+            className={fieldClass("username")}
+            autoComplete="username"
+          />
 
           {renderError("username")}
         </div>
@@ -214,6 +258,33 @@ export default function EmployeeSignup() {
           />
 
           {renderError("email")}
+        </div>
+
+        {/* Phone Number */}
+        <div>
+          <label className="mb-2 block font-medium text-gray-700">
+            Phone Number
+          </label>
+
+          <FormInput
+            name="phone"
+            value={phone}
+            onChange={(value) => {
+              setPhone(value);
+              touchField("phone");
+            }}
+            onBlur={() => touchField("phone")}
+            placeholder="+919876543210"
+            className={fieldClass("phone")}
+            autoComplete="tel"
+          />
+
+          {renderError("phone")}
+
+          <p className="mt-1 ml-3 text-xs text-gray-500">
+            Enter your number with the +91 country code.
+            An OTP will be sent to this number.
+          </p>
         </div>
 
         {/* Designation */}

@@ -496,7 +496,166 @@ const phoneOtpSent = user.phone
   }
 }
 
- 
+ async googleLogin(googleUser: {
+  googleId: string;
+  email: string;
+  emailVerified: boolean;
+  firstName?: string | null;
+  lastName?: string | null;
+  picture?: string | null;
+}) {
+  const { googleId, email, emailVerified } = googleUser;
+
+  // 1. Only accept Google accounts with verified email addresses.
+  if (!email || !emailVerified) {
+    throw new UnauthorizedException(
+      'Google account email is not verified.',
+    );
+  }
+
+  // 2. First, find an account already linked to this Google ID.
+  let user = await this.prisma.user.findUnique({
+    where: { googleId },
+  });
+
+  // 3. If no Google-linked account exists, check by email.
+  if (!user) {
+    user = await this.prisma.user.findUnique({
+      where: { email },
+    });
+
+    if (user) {
+      // Do not link an account already connected to another Google ID.
+      if (user.googleId && user.googleId !== googleId) {
+        throw new ConflictException(
+          'This account is already linked to another Google account.',
+        );
+      }
+
+      // Blocked accounts must not be linked or authenticated.
+      if (user.isBlocked) {
+        throw new ForbiddenException(
+          'Your account has been blocked. Please contact the administrator.',
+        );
+      }
+
+      // Link the verified Google account to the existing user.
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          googleId,
+          emailVerified: true,
+        },
+      });
+    } else {
+      // 4. Create a new user if this email does not exist.
+      const usernamePrefix =
+        email
+          .split('@')[0]
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, '')
+          .slice(0, 20) || 'user';
+
+      const username =
+        `${usernamePrefix}-${randomUUID().slice(0, 8)}`;
+
+      user = await this.prisma.user.create({
+        data: {
+          username,
+          email,
+          googleId,
+          password: null,
+          emailVerified: true,
+        },
+      });
+    }
+  }
+
+  // 5. Final blocked-account check before creating tokens.
+  if (user.isBlocked) {
+    throw new ForbiddenException(
+      'Your account has been blocked. Please contact the administrator.',
+    );
+  }
+
+  // 6. Generate session and refresh-token IDs.
+  const sessionId = randomUUID();
+  const jti = randomUUID();
+
+  // 7. Prepare JWT payloads.
+  const accessPayload = {
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+  };
+
+  const refreshPayload = {
+    ...accessPayload,
+    sid: sessionId,
+    jti,
+  };
+
+  // 8. Generate access token.
+  const accessToken = await this.jwtService.signAsync(
+    accessPayload,
+  );
+
+  // 9. Generate refresh token.
+  const refreshToken = await this.jwtService.signAsync(
+    refreshPayload,
+    {
+      secret: this.configService.getOrThrow<string>(
+        'JWT_REFRESH_SECRET',
+      ),
+      expiresIn: '7d',
+    },
+  );
+
+  // 10. Hash refresh token before saving it.
+  const hashedRefreshToken = await hash(refreshToken, {
+    type: argon2id,
+  });
+
+  const expiresAt = new Date(
+    Date.now() + 7 * 24 * 60 * 60 * 1000,
+  );
+
+  // 11. Save session and refresh token together.
+  await this.prisma.$transaction(async (tx) => {
+    await tx.session.create({
+      data: {
+        id: sessionId,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+
+    await tx.refreshToken.create({
+      data: {
+        jti,
+        sessionId,
+        tokenHash: hashedRefreshToken,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+  });
+
+  // 12. Return authentication details.
+  return {
+    message: 'Google login successful',
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      designation: user.designation,
+      department: user.department,
+      role: user.role,
+    },
+  };
+}
 
 
 
@@ -516,6 +675,16 @@ async login(loginDto: LoginDto) {
       'Invalid email or password',
     );
   }
+
+  // 2. Check whether account is blocked
+    // 2. Check whether account is blocked
+  if (user.isBlocked) {
+    throw new ForbiddenException(
+      'Your account has been blocked. Please contact the administrator.',
+    );
+  }
+
+  // 3. Check whether account is currently locked
 
   // 2. Check whether account is currently locked
   const now = new Date();
@@ -539,8 +708,12 @@ async login(loginDto: LoginDto) {
   }
 
   // 4. Verify password using Argon2
-  let isPasswordValid = false;
 
+// 4. Verify password using Argon2
+// Google-only accounts have no local password.
+let isPasswordValid = false;
+
+if (user.password) {
   try {
     isPasswordValid = await verify(
       user.password,
@@ -551,6 +724,8 @@ async login(loginDto: LoginDto) {
       'Invalid email or password',
     );
   }
+}
+
 
   // 5. Handle incorrect password
   if (!isPasswordValid) {
@@ -604,16 +779,20 @@ async login(loginDto: LoginDto) {
 
   // 7. Check employee email verification
   // Admin login remains unaffected.
-  if (
-    user.role === 'EMPLOYEE' &&
-    !user.emailVerified
-  ) {
-    throw new ForbiddenException({
-      statusCode: 403,
-      code: 'EMAIL_NOT_VERIFIED',
-      message: 'Please verify your email before logging in.',
-    });
-  }
+
+// 7. Check USER email verification
+// ADMIN login remains unaffected.
+if (
+  user.role === 'USER' &&
+  !user.emailVerified
+) {
+  throw new ForbiddenException({
+    statusCode: 403,
+    code: 'EMAIL_NOT_VERIFIED',
+    message: 'Please verify your email before logging in.',
+  });
+}
+
 
   // 8. Reset failed attempts after successful authentication
   await this.prisma.user.update({
