@@ -12,6 +12,9 @@ import { AuthModule } from './auth/auth.module.js';
 import { ConfigModule } from '@nestjs/config';
 import { AdminModule } from './admin/admin.module.js';
 import { TwilioModule } from './twilio/twilio.module.js';
+
+import { FirebaseModule } from './firebase/firebase.module.js';
+import { MessagingModule } from './messaging/messaging.module.js';
 import Joi from 'joi';
 
 export const { ObserveModule, ObserveInstrument } =
@@ -47,6 +50,8 @@ export const { ObserveModule, ObserveInstrument } =
     AuthModule,
     AdminModule,
     TwilioModule,
+    FirebaseModule,
+    MessagingModule,
   ],
 
   controllers: [AppController],

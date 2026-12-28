@@ -13,7 +13,7 @@ import { MailService } from '../mail/mail.service.js';
 import { SignupDto } from './dto/signup.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import {  verify,hash, argon2id } from 'argon2';
-import { Prisma } from '@prisma/client';
+import { Prisma, User } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import { LoginDto } from './dto/login.dto.js';
 import { ConfigService } from '@nestjs/config';
@@ -496,6 +496,113 @@ const phoneOtpSent = user.phone
   }
 }
 
+// Generate WorkSphere access token and refresh token
+private async generateAuthTokens(user: User): Promise<{
+  accessToken: string;
+  refreshToken: string;
+}> {
+  // 1. Generate unique session ID and refresh token ID
+  const sessionId = randomUUID();
+  const jti = randomUUID();
+
+  // 2. Prepare access token payload
+  const accessPayload = {
+    sub: user.id,
+    email: user.email,
+    role: user.role,
+  };
+
+  // 3. Prepare refresh token payload
+  const refreshPayload = {
+    ...accessPayload,
+    sid: sessionId,
+    jti,
+  };
+
+  // 4. Generate access token
+  const accessToken = await this.jwtService.signAsync(
+    accessPayload,
+  );
+
+  // 5. Generate refresh token
+  const refreshToken = await this.jwtService.signAsync(
+    refreshPayload,
+    {
+      secret: this.configService.getOrThrow<string>(
+        'JWT_REFRESH_SECRET',
+      ),
+      expiresIn: '7d',
+    },
+  );
+
+  // 6. Hash refresh token before saving
+  const hashedRefreshToken = await hash(refreshToken, {
+    type: argon2id,
+  });
+
+  // 7. Calculate expiry date
+  const expiresAt = new Date(
+    Date.now() + 7 * 24 * 60 * 60 * 1000,
+  );
+
+  // 8. Save session and refresh token together
+  await this.prisma.$transaction(async (tx) => {
+    await tx.session.create({
+      data: {
+        id: sessionId,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+
+    await tx.refreshToken.create({
+      data: {
+        jti,
+        sessionId,
+        tokenHash: hashedRefreshToken,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+  });
+
+  // 9. Return generated tokens
+  return {
+    accessToken,
+    refreshToken,
+  };
+}
+
+
+// Generate a secure one-time OAuth login code
+private async generateOAuthLoginCode(user: User) {
+  // 1. Generate a cryptographically secure random code
+  const code = randomBytes(32).toString('hex');
+
+  // 2. Hash the code before storing it
+  const codeHash = createHash('sha256')
+    .update(code)
+    .digest('hex');
+
+  // 3. Set code expiry to 60 seconds
+  const expiresAt = new Date(Date.now() + 60 * 1000);
+
+  // 4. Store only the hashed code in database
+  await this.prisma.oAuthLoginCode.create({
+    data: {
+      codeHash,
+      userId: user.id,
+      expiresAt,
+    },
+  });
+
+  // 5. Return original code to frontend
+  return {
+    message: 'Google authentication successful',
+    code,
+    expiresIn: 60,
+  };
+}
  async googleLogin(googleUser: {
   googleId: string;
   email: string;
@@ -578,85 +685,90 @@ const phoneOtpSent = user.phone
     );
   }
 
-  // 6. Generate session and refresh-token IDs.
-  const sessionId = randomUUID();
-  const jti = randomUUID();
+// Generate one-time OAuth login code
+return this.generateOAuthLoginCode(user);
+}
 
-  // 7. Prepare JWT payloads.
-  const accessPayload = {
-    sub: user.id,
-    email: user.email,
-    role: user.role,
-  };
+// Exchange one-time OAuth code for WorkSphere JWT tokens
+async exchangeOAuthLoginCode(code: string) {
 
-  const refreshPayload = {
-    ...accessPayload,
-    sid: sessionId,
-    jti,
-  };
+  if (!code) {
+    throw new UnauthorizedException(
+      'OAuth login code is required.',
+    );
+  }
 
-  // 8. Generate access token.
-  const accessToken = await this.jwtService.signAsync(
-    accessPayload,
-  );
+  // 1. Hash the received code
+  const codeHash = createHash('sha256')
+    .update(code)
+    .digest('hex');
 
-  // 9. Generate refresh token.
-  const refreshToken = await this.jwtService.signAsync(
-    refreshPayload,
-    {
-      secret: this.configService.getOrThrow<string>(
-        'JWT_REFRESH_SECRET',
-      ),
-      expiresIn: '7d',
-    },
-  );
+  // 2. Find the stored code and associated user
+  const storedCode =
+    await this.prisma.oAuthLoginCode.findUnique({
+      where: { codeHash },
+      include: { user: true },
+    });
 
-  // 10. Hash refresh token before saving it.
-  const hashedRefreshToken = await hash(refreshToken, {
-    type: argon2id,
-  });
+  // 3. Validate code
+  const now = new Date();
 
-  const expiresAt = new Date(
-    Date.now() + 7 * 24 * 60 * 60 * 1000,
-  );
+  if (
+    !storedCode ||
+    storedCode.usedAt ||
+    storedCode.expiresAt <= now
+  ) {
+    throw new UnauthorizedException(
+      'Invalid or expired OAuth login code.',
+    );
+  }
 
-  // 11. Save session and refresh token together.
-  await this.prisma.$transaction(async (tx) => {
-    await tx.session.create({
+  // 4. Check whether account is blocked
+  if (storedCode.user.isBlocked) {
+    throw new ForbiddenException(
+      'Your account has been blocked. Please contact the administrator.',
+    );
+  }
+
+  // 5. Atomically mark code as used
+  const consumed =
+    await this.prisma.oAuthLoginCode.updateMany({
+      where: {
+        id: storedCode.id,
+        usedAt: null,
+        expiresAt: { gt: now },
+      },
       data: {
-        id: sessionId,
-        userId: user.id,
-        expiresAt,
+        usedAt: now,
       },
     });
 
-    await tx.refreshToken.create({
-      data: {
-        jti,
-        sessionId,
-        tokenHash: hashedRefreshToken,
-        userId: user.id,
-        expiresAt,
-      },
-    });
-  });
+  // Prevent code reuse and concurrent exchanges
+  if (consumed.count !== 1) {
+    throw new UnauthorizedException(
+      'Invalid or expired OAuth login code.',
+    );
+  }
 
-  // 12. Return authentication details.
+  // 6. Generate existing WorkSphere authentication tokens
+  const { accessToken, refreshToken } =
+    await this.generateAuthTokens(storedCode.user);
+
+  // 7. Return authentication details
   return {
     message: 'Google login successful',
     access_token: accessToken,
     refresh_token: refreshToken,
     user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      designation: user.designation,
-      department: user.department,
-      role: user.role,
+      id: storedCode.user.id,
+      username: storedCode.user.username,
+      email: storedCode.user.email,
+      designation: storedCode.user.designation,
+      department: storedCode.user.department,
+      role: storedCode.user.role,
     },
   };
 }
-
 
 
 async login(loginDto: LoginDto) {
@@ -804,86 +916,24 @@ if (
   });
 
   // 9. Generate unique session ID and refresh token ID
-  const sessionId = randomUUID();
-  const jti = randomUUID();
+  // Generate WorkSphere authentication tokens
+const { accessToken, refreshToken } =
+  await this.generateAuthTokens(user);
 
-  // 10. Generate access token payload
-  const accessPayload = {
-    sub: user.id,
+// Return authentication details
+return {
+  message: 'Login successful',
+  access_token: accessToken,
+  refresh_token: refreshToken,
+  user: {
+    id: user.id,
+    username: user.username,
     email: user.email,
+    designation: user.designation,
+    department: user.department,
     role: user.role,
-  };
-
-  // 11. Generate refresh token payload
-  const refreshPayload = {
-    sub: user.id,
-    email: user.email,
-    role: user.role,
-    sid: sessionId,
-    jti,
-  };
-
-  // 12. Generate access token
-  const accessToken = await this.jwtService.signAsync(
-    accessPayload,
-  );
-
-  // 13. Generate refresh token
-  const refreshToken = await this.jwtService.signAsync(
-    refreshPayload,
-    {
-      secret: this.configService.getOrThrow<string>(
-        'JWT_REFRESH_SECRET',
-      ),
-      expiresIn: '7d',
-    },
-  );
-
-  // 14. Hash refresh token
-  const hashedRefreshToken = await hash(refreshToken, {
-    type: argon2id,
-  });
-
-  // 15. Calculate session and refresh token expiry
-  const expiresAt = new Date(
-    Date.now() + 7 * 24 * 60 * 60 * 1000,
-  );
-
-  // 16. Create session and refresh token atomically
-  await this.prisma.$transaction(async (tx) => {
-    await tx.session.create({
-      data: {
-        id: sessionId,
-        userId: user.id,
-        expiresAt,
-      },
-    });
-
-    await tx.refreshToken.create({
-      data: {
-        jti,
-        sessionId,
-        tokenHash: hashedRefreshToken,
-        userId: user.id,
-        expiresAt,
-      },
-    });
-  });
-
-  // 17. Return tokens and safe user details
-  return {
-    message: 'Login successful',
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      designation: user.designation,
-      department: user.department,
-      role: user.role,
-    },
-  };
+  },
+};
 }
 
 

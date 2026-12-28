@@ -12,10 +12,20 @@ enum UserRole {
   ADMIN
 }
 
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationMemberRole {
+  MEMBER
+  ADMIN
+}
+
 model User {
-  id          Int      @id @default(autoincrement())
-  username    String   @unique
-  email       String   @unique
+  id          Int     @id @default(autoincrement())
+  username    String  @unique
+  email       String  @unique
   designation String?
   department  String?
   password    String?
@@ -33,8 +43,8 @@ model User {
   emailVerified Boolean @default(false)
 
   // Phone verification
-  phone           String?  @unique
-  isPhoneVerified Boolean  @default(false)
+  phone           String? @unique
+  isPhoneVerified Boolean @default(false)
 
   // Login protection
   failedLoginAttempts Int       @default(0)
@@ -48,6 +58,13 @@ model User {
   sessions                Session[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+
+  // Messaging relations
+  conversationMemberships ConversationMember[]
+  sentMessages            Message[]
+  messageReads            MessageRead[]
+  deviceTokens            DeviceToken[]
+  oauthLoginCodes         OAuthLoginCode[]
 
   @@index([role])
   @@index([isBlocked])
@@ -104,13 +121,105 @@ model PasswordResetToken {
 
 model EmailVerificationToken {
   id        Int       @id @default(autoincrement())
-  tokenHash String   @unique
+  tokenHash String    @unique
   userId    Int
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
+
+model OAuthLoginCode {
+  id        Int       @id @default(autoincrement())
+  codeHash  String    @unique
+  userId    Int
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Conversation {
+  id        Int              @id @default(autoincrement())
+  type      ConversationType
+  name      String?
+  directKey String?          @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  ConversationMember[]
+  messages Message[]
+
+  @@index([type])
+  @@index([updatedAt])
+}
+
+model ConversationMember {
+  conversationId Int
+  userId         Int
+
+  role       ConversationMemberRole @default(MEMBER)
+  joinedAt   DateTime               @default(now())
+  lastReadAt DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             Int    @id @default(autoincrement())
+  conversationId Int
+  senderId       Int
+  content        String
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  editedAt  DateTime?
+  deletedAt DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  reads MessageRead[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageRead {
+  messageId Int
+  userId    Int
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId, readAt])
+}
+
+model DeviceToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  token     String   @unique
+  platform  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// TESTING MANUAL FILE EDIT

@@ -9,13 +9,14 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Res,
 } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { SignupDto } from './dto/signup.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
-import { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { MailService } from '../mail/mail.service.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
@@ -63,6 +64,7 @@ googleLogin() {
 }
 
 // Google OAuth callback
+// Google OAuth callback
 @Get('google/callback')
 @UseGuards(GoogleAuthGuard)
 async googleLoginCallback(
@@ -77,8 +79,19 @@ async googleLoginCallback(
       picture?: string | null;
     };
   },
+  @Res() res: Response,
 ) {
-  return this.authService.googleLogin(req.user);
+  // Generate the temporary one-time OAuth code
+  const result = await this.authService.googleLogin(req.user);
+
+  // Redirect the browser to the frontend callback page
+  const frontendUrl =
+    process.env.FRONTEND_URL || 'http://localhost:3000';
+
+ const callbackUrl =
+  `${frontendUrl}/employee/auth/google/callback?code=${encodeURIComponent(result.code)}`;
+
+return res.redirect(callbackUrl);
 }
 
 
@@ -156,6 +169,14 @@ verifyPhoneOtp(@Body() dto: VerifyPhoneOtpDto) {
     dto.phone,
     dto.otp,
   );
+}
+
+@Post('google/exchange')
+@HttpCode(HttpStatus.OK)
+async exchangeGoogleCode(
+  @Body('code') code: string,
+) {
+  return this.authService.exchangeOAuthLoginCode(code);
 }
 
 

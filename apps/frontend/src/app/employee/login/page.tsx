@@ -119,6 +119,12 @@ export default function EmployeeLogin() {
     setLoading(true);
     setShowResendVerification(false);
 
+    const handleGoogleLogin = () => {
+  window.location.href = `${
+    process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
+  }/auth/google`;
+};
+
     try {
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"}/auth/login`,
@@ -292,31 +298,41 @@ export default function EmployeeLogin() {
         </div>
 
         {/* Google Login */}
-        <button
-          type="button"
-          className="flex w-full items-center justify-center gap-3 rounded-full border border-gray-300 py-3 font-medium text-gray-700 transition hover:bg-gray-50"
-        >
-          <svg width="20" height="20" viewBox="0 0 48 48">
-            <path
-              fill="#EA4335"
-              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-            />
-            <path
-              fill="#4285F4"
-              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.25 5.62c4.23-3.91 6.67-9.67 6.67-17.27z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.55 2.56 10.78l7.97-6.19z"
-            />
-            <path
-              fill="#34A853"
-              d="M24 48c6.47 0 11.92-2.13 15.9-5.81l-7.25-5.62c-2.01 1.35-4.6 2.15-8.65 2.15-6.26 0-11.57-4.22-13.46-9.94l-7.98 6.19C6.51 43.62 14.62 48 24 48z"
-            />
-          </svg>
+<button
+  type="button"
+  onClick={() => {
+    window.location.href = `${
+      process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
+    }/auth/google`;
+  }}
+  className="flex w-full items-center justify-center gap-3 rounded-full border border-gray-300 py-3 font-medium text-gray-700 transition hover:bg-gray-50 active:scale-[0.99]"
+>
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 48 48"
+    aria-hidden="true"
+  >
+    <path
+      fill="#EA4335"
+      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+    />
+    <path
+      fill="#4285F4"
+      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.25 5.62c4.23-3.91 6.67-9.67 6.67-17.27z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.55 2.56 10.78l7.97-6.19z"
+    />
+    <path
+      fill="#34A853"
+      d="M24 48c6.47 0 11.92-2.13 15.9-5.81l-7.25-5.62c-2.01 1.35-4.6 2.15-8.65 2.15-6.26 0-11.57-4.22-13.46-9.94l-7.98 6.19C6.51 43.62 14.62 48 24 48z"
+    />
+  </svg>
 
-          Continue with Google
-        </button>
+  Continue with Google
+</button>
       </form>
     </AuthLayout>
   );
