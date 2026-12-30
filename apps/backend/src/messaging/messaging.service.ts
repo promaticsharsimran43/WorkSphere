@@ -358,4 +358,70 @@ export class MessagingService {
       },
     });
   }
+
+  // Search employees by username
+async searchUsers(
+  currentUserId: number,
+  query: string,
+) {
+  const search = query?.trim();
+
+  if (!search || search.length < 2) {
+    return [];
+  }
+
+  return this.prisma.user.findMany({
+    where: {
+      id: {
+        not: currentUserId,
+      },
+      username: {
+        contains: search,
+        mode: 'insensitive',
+      },
+      isBlocked: false,
+    },
+    select: {
+      id: true,
+      username: true,
+      designation: true,
+      department: true,
+    },
+    take: 20,
+    orderBy: {
+      username: 'asc',
+    },
+  });
+}
+async searchUsers(currentUserId: number, query: string) {
+  const search = query?.trim();
+
+  // Do not search if fewer than 2 characters are entered.
+  if (!search || search.length < 2) {
+    return [];
+  }
+
+  return this.prisma.user.findMany({
+    where: {
+      id: {
+        not: currentUserId,
+      },
+      username: {
+        contains: search,
+        mode: 'insensitive',
+      },
+      isBlocked: false,
+    },
+    select: {
+      id: true,
+      username: true,
+      designation: true,
+      department: true,
+    },
+    take: 20,
+    orderBy: {
+      username: 'asc',
+    },
+  });
+}
 }
