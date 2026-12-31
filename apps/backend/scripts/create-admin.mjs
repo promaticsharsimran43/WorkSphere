@@ -1,11 +1,12 @@
+
 import { PrismaClient } from '@prisma/client';
 import { hash, argon2id } from 'argon2';
 
 const prisma = new PrismaClient();
 
-async function main() {
-  const username = process.env.ADMIN_USERNAME?.trim();
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+async function createAdmin() {
+  const username = process.env.ADMIN_USERNAME;
+  const email = process.env.ADMIN_EMAIL;
   const password = process.env.ADMIN_PASSWORD;
 
   if (!username || !email || !password) {
@@ -18,20 +19,28 @@ async function main() {
     throw new Error('Admin password must be at least 12 characters');
   }
 
+  // Check whether the email or username already exists.
   const existingUser = await prisma.user.findFirst({
     where: {
-      OR: [{ username }, { email }],
+      OR: [
+        { email },
+        { username },
+      ],
     },
   });
 
   if (existingUser) {
-    throw new Error('A user with this username or email already exists');
+    throw new Error(
+      'An account with this email or username already exists. No changes made.',
+    );
   }
 
+  // Hash password using Argon2id.
   const hashedPassword = await hash(password, {
     type: argon2id,
   });
 
+  // Create admin account.
   const admin = await prisma.user.create({
     data: {
       username,
@@ -46,18 +55,20 @@ async function main() {
       username: true,
       email: true,
       role: true,
+      emailVerified: true,
+      isBlocked: true,
     },
   });
 
-  console.log('Admin account created successfully:');
+  console.log('Admin account created successfully!');
   console.log(admin);
 }
 
-main()
-  .catch((error) => {
-    console.error('Admin creation failed:', error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+try {
+  await createAdmin();
+} catch (error) {
+  console.error('Admin creation failed:', error.message);
+  process.exitCode = 1;
+} finally {
+  await prisma.$disconnect();
+}

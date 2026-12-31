@@ -22,6 +22,8 @@ export default function EmployeeLogin() {
     useState(false);
   const [resending, setResending] = useState(false);
 
+
+
   const {
     values,
     errors,
@@ -40,6 +42,12 @@ export default function EmployeeLogin() {
         value.trim() ? "" : "Password is required.",
     }
   );
+
+      const handleGoogleLogin = () => {
+  window.location.href = `${
+    process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
+  }/auth/google`;
+};
 
   const fieldClass = (field: "email" | "password") => {
     const base =
@@ -119,11 +127,7 @@ export default function EmployeeLogin() {
     setLoading(true);
     setShowResendVerification(false);
 
-    const handleGoogleLogin = () => {
-  window.location.href = `${
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001"
-  }/auth/google`;
-};
+
 
     try {
       const response = await fetch(

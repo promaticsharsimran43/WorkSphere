@@ -52,12 +52,7 @@ export interface MessagesResponse {
     totalPages: number;
   };
 }
-export interface SearchEmployee {
-  id: number;
-  username: string;
-  designation?: string | null;
-  department?: string | null;
-}
+
 
 // ==========================================
 // 2. CUSTOM API ERROR

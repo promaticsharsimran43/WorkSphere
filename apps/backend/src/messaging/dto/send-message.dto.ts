@@ -1,12 +1,13 @@
+
 import {
-  IsNotEmpty,
+  IsOptional,
   IsString,
   MaxLength,
 } from 'class-validator';
 
 export class SendMessageDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(10000)
-  content!: string;
+  content?: string;
 }

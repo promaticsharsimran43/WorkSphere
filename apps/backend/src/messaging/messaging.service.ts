@@ -5,6 +5,8 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { unlink } from 'node:fs/promises';
+import { join, basename } from 'node:path';
 
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -72,6 +74,9 @@ export class MessagingService {
           },
         },
       });
+
+
+
 
       if (existing) {
         return existing;
@@ -173,26 +178,34 @@ export class MessagingService {
     });
   }
 
-  // Send a message
-  async sendMessage(
-    senderId: number,
-    conversationId: number,
-    content: string,
-  ) {
-    const messageContent = content?.trim();
+ async sendMessage(
+  senderId: number,
+  conversationId: number,
+  content?: string,
+  files: Express.Multer.File[] = [],
+) {
+  const messageContent = content?.trim() ?? '';
 
-    if (!messageContent) {
-      throw new BadRequestException(
-        'Message cannot be empty',
-      );
-    }
+  // Require either text or at least one attachment.
+  if (!messageContent && files.length === 0) {
+    throw new BadRequestException(
+      'Message must contain text or an attachment',
+    );
+  }
 
-    if (messageContent.length > 10000) {
-      throw new BadRequestException(
-        'Message cannot exceed 10000 characters',
-      );
-    }
+  if (messageContent.length > 10000) {
+    throw new BadRequestException(
+      'Message cannot exceed 10000 characters',
+    );
+  }
 
+  if (files.length > 10) {
+    throw new BadRequestException(
+      'Maximum 10 attachments allowed',
+    );
+  }
+
+  try {
     await this.validateUser(senderId);
 
     const conversation =
@@ -228,7 +241,6 @@ export class MessagingService {
       );
     }
 
-    // Prevent messaging when another participant is blocked.
     if (
       conversation.members.some(
         (member) => member.user.isBlocked,
@@ -239,12 +251,31 @@ export class MessagingService {
       );
     }
 
-    return this.prisma.message.create({
+    // Create message and all attachment records together.
+    return await this.prisma.message.create({
       data: {
         conversationId,
         senderId,
         content: messageContent,
+
+        attachments: {
+          create: files.map((file) => ({
+            originalName: basename(file.originalname),
+            storedName: file.filename,
+            mimeType: file.mimetype,
+            size: file.size,
+
+            url: `/messaging/attachments/${file.filename}`,
+
+            type: file.mimetype.startsWith('image/')
+              ? 'IMAGE'
+              : file.mimetype.startsWith('video/')
+                ? 'VIDEO'
+                : 'DOCUMENT',
+          })),
+        },
       },
+
       include: {
         sender: {
           select: {
@@ -252,10 +283,27 @@ export class MessagingService {
             username: true,
           },
         },
+        attachments: true,
       },
     });
-  }
+  } catch (error) {
+    // Clean up uploaded files if validation or database
+    // persistence fails.
+    await Promise.all(
+      files.map(async (file) => {
+        if (file.path) {
+          try {
+            await unlink(file.path);
+          } catch {
+            // Ignore missing files during cleanup.
+          }
+        }
+      }),
+    );
 
+    throw error;
+  }
+}
   // Retrieve messages with pagination
   async getMessages(
     userId: number,
@@ -288,25 +336,26 @@ export class MessagingService {
     );
 
     const messages = await this.prisma.message.findMany({
-      where: {
-        conversationId,
-        deletedAt: null,
+  where: {
+    conversationId,
+    deletedAt: null,
+  },
+  orderBy: {
+    createdAt: 'desc',
+  },
+  skip: (safePage - 1) * safeLimit,
+  take: safeLimit,
+  include: {
+    sender: {
+      select: {
+        id: true,
+        username: true,
       },
-      orderBy: {
-        createdAt: 'desc',
-      },
-      skip: (safePage - 1) * safeLimit,
-      take: safeLimit,
-      include: {
-        sender: {
-          select: {
-            id: true,
-            username: true,
-          },
-        },
-        reads: true,
-      },
-    });
+    },
+    reads: true,
+    attachments: true,
+  },
+});
 
     const total = await this.prisma.message.count({
       where: {
@@ -325,6 +374,8 @@ export class MessagingService {
       },
     };
   }
+
+  // Retrieve all conversations belonging to a user
 
   // Retrieve all conversations belonging to a user
   async getMyConversations(userId: number) {
@@ -351,13 +402,27 @@ export class MessagingService {
           },
         },
         messages: {
-          where: { deletedAt: null },
-          orderBy: { createdAt: 'desc' },
+          where: {
+            deletedAt: null,
+          },
+          orderBy: {
+            createdAt: 'desc',
+          },
           take: 1,
+          include: {
+            sender: {
+              select: {
+                id: true,
+                username: true,
+              },
+            },
+            attachments: true,
+          },
         },
       },
     });
   }
+
 
   // Search employees by username
 async searchUsers(
@@ -393,35 +458,80 @@ async searchUsers(
     },
   });
 }
-async searchUsers(currentUserId: number, query: string) {
-  const search = query?.trim();
 
-  // Do not search if fewer than 2 characters are entered.
-  if (!search || search.length < 2) {
-    return [];
+// Retrieve an attachment only if the user belongs
+// to its conversation.
+async getAttachmentForUser(
+  userId: number,
+  storedName: string,
+) {
+  await this.validateUser(userId);
+
+  // Only accept generated UUID filenames.
+  if (
+    !/^[0-9a-f-]{36}\.(jpg|jpeg|png|webp|gif|mp4|webm|mov|pdf|doc|docx|xls|xlsx|txt)$/i.test(
+      storedName,
+    )
+  ) {
+    throw new NotFoundException('Attachment not found');
   }
 
-  return this.prisma.user.findMany({
-    where: {
-      id: {
-        not: currentUserId,
+  const attachment =
+    await this.prisma.messageAttachment.findUnique({
+      where: { storedName },
+      include: {
+        message: {
+          include: {
+            conversation: {
+              include: {
+                members: {
+                  include: {
+                    user: {
+                      select: {
+                        id: true,
+                        isBlocked: true,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
-      username: {
-        contains: search,
-        mode: 'insensitive',
-      },
-      isBlocked: false,
-    },
-    select: {
-      id: true,
-      username: true,
-      designation: true,
-      department: true,
-    },
-    take: 20,
-    orderBy: {
-      username: 'asc',
-    },
-  });
+    });
+
+  if (!attachment || attachment.message.deletedAt) {
+    throw new NotFoundException(
+      'Attachment not found',
+    );
+  }
+
+  const members =
+    attachment.message.conversation.members;
+
+  const isMember = members.some(
+    (member) => member.userId === userId,
+  );
+
+  if (!isMember) {
+    throw new ForbiddenException(
+      'You cannot access this attachment',
+    );
+  }
+
+  if (members.some((member) => member.user.isBlocked)) {
+    throw new ForbiddenException(
+      'Attachment access is unavailable because a participant is blocked',
+    );
+  }
+
+  return {
+    storedName: attachment.storedName,
+    originalName: attachment.originalName,
+    mimeType: attachment.mimeType,
+    type: attachment.type,
+  };
 }
+
 }

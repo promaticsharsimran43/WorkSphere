@@ -31,5 +31,8 @@
   },
   "dependencies": {
     "twilio": "^6.4.1"
+  },
+  "devDependencies": {
+    "@types/multer": "^2.3.0"
   }
 }
