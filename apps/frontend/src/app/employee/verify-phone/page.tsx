@@ -38,7 +38,7 @@ export default function VerifyPhonePage() {
   }, [cooldown]);
 
   // Verify OTP.
-  async function handleVerify(e: React.FormEvent<HTMLFormElement>) {
+  async function handleVerify(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
 
     if (!phone) {
