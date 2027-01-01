@@ -16,7 +16,7 @@ import {
 
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
-
+import { MessagingGateway } from './messaging.gateway.js';
 import type { Request, Response } from 'express';
 
 import {
@@ -84,7 +84,8 @@ const ALLOWED_FILES: Record<
 @UseGuards(JwtAuthGuard)
 export class MessagingController {
   constructor(
-    private readonly messagingService: MessagingService,
+   private readonly messagingService: MessagingService,
+    private readonly messagingGateway: MessagingGateway,
   ) {}
 
   @Post('direct')
@@ -119,7 +120,64 @@ export class MessagingController {
     );
   }
 
-  // Send text, attachments, or both
+
+  // Secure attachment download
+  @Get('attachments/:storedName')
+  async downloadAttachment(
+    @Req() req: AuthenticatedRequest,
+    @Param('storedName') storedName: string,
+    @Res() res: Response,
+  ) {
+    const attachment =
+      await this.messagingService.getAttachmentForUser(
+        req.user.id,
+        storedName,
+      );
+
+    const filePath = join(UPLOAD_DIR, attachment.storedName);
+
+    if (!existsSync(filePath)) {
+      throw new BadRequestException(
+        'Attachment file is missing',
+      );
+    }
+
+    const isMedia =
+      attachment.type === 'IMAGE' ||
+      attachment.type === 'VIDEO';
+
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `${isMedia ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(filePath);
+  }
+
+  
+
+  // ==========================================
+  // SEARCH EMPLOYEES
+  // ==========================================
+
+  @Get('users/search')
+  searchUsers(
+    @Req() req: AuthenticatedRequest,
+    @Query('q') query: string,
+  ) {
+    return this.messagingService.searchUsers(
+      req.user.id,
+      query,
+    );
+  }
+
+  // ==========================================
+  // GET CONVERSATION MESSAGES
+  // ==========================================
+
+  // Send text, attachments, or both.
+  // After saving, broadcast the message through Socket.IO.
   @Post(':conversationId/messages')
   @UseInterceptors(
     FilesInterceptor('files', MAX_FILES, {
@@ -169,77 +227,28 @@ export class MessagingController {
       },
     }),
   )
-  sendMessage(
+  async sendMessage(
     @Req() req: AuthenticatedRequest,
     @Param('conversationId', ParseIntPipe) conversationId: number,
     @Body() dto: SendMessageDto,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    return this.messagingService.sendMessage(
-      req.user.id,
-      conversationId,
-      dto.content,
-      files ?? [],
-    );
-  }
-
-  // Secure attachment download
-  @Get('attachments/:storedName')
-  async downloadAttachment(
-    @Req() req: AuthenticatedRequest,
-    @Param('storedName') storedName: string,
-    @Res() res: Response,
-  ) {
-    const attachment =
-      await this.messagingService.getAttachmentForUser(
+    // 1. Save message in PostgreSQL.
+    const savedMessage =
+      await this.messagingService.sendMessage(
         req.user.id,
-        storedName,
+        conversationId,
+        dto.content,
+        files ?? [],
       );
 
-    const filePath = join(UPLOAD_DIR, attachment.storedName);
+    // 2. Broadcast only after successful database save.
+    await this.messagingGateway.broadcastMessage(
+  conversationId,
+  savedMessage,
+);
 
-    if (!existsSync(filePath)) {
-      throw new BadRequestException(
-        'Attachment file is missing',
-      );
-    }
-
-    const isMedia =
-      attachment.type === 'IMAGE' ||
-      attachment.type === 'VIDEO';
-
-    res.setHeader('Content-Type', attachment.mimeType);
-    res.setHeader(
-      'Content-Disposition',
-      `${isMedia ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(attachment.originalName)}`,
-    );
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.sendFile(filePath);
-  }
-
-  @Get(':conversationId/messages')
-  getMessages(
-    @Req() req: AuthenticatedRequest,
-    @Param('conversationId', ParseIntPipe) conversationId: number,
-    @Query() query: GetMessagesQueryDto,
-  ) {
-    return this.messagingService.getMessages(
-      req.user.id,
-      conversationId,
-      query.page,
-      query.limit,
-    );
-  }
-
-  @Get('users/search')
-  @Get(':conversationId/messages')
-  searchUsers(
-    @Req() req: AuthenticatedRequest,
-    @Query('q') query: string,
-  ) {
-    return this.messagingService.searchUsers(
-      req.user.id,
-      query,
-    );
+    // 3. Return saved message to the sender.
+    return savedMessage;
   }
 }

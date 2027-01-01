@@ -1,0 +1,222 @@
+
+/* =========================================
+   MESSAGE ROW
+========================================= */
+
+.messageRow {
+  display: flex;
+  width: 100%;
+}
+
+.ownMessage {
+  justify-content: flex-end;
+}
+
+.otherMessage {
+  justify-content: flex-start;
+}
+
+/* =========================================
+   MESSAGE BUBBLE
+========================================= */
+
+.bubble {
+  max-width: 75%;
+  min-width: 80px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  box-shadow: 0 3px 12px rgba(41, 41, 41, 0.05);
+}
+
+.ownBubble {
+  border-color: #f0d66b;
+  border-bottom-right-radius: 4px;
+  background: #fff1b8;
+}
+
+.otherBubble {
+  border-color: #e8e5dc;
+  border-bottom-left-radius: 4px;
+  background: #ffffff;
+}
+
+/* =========================================
+   SENDER NAME
+========================================= */
+
+.senderName {
+  padding: 0.7rem 0.9rem 0;
+  color: #947000;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* =========================================
+   MESSAGE CONTENT
+========================================= */
+
+.bubbleContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+}
+
+.messageText {
+  color: #292929;
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================
+   ATTACHMENTS
+========================================= */
+
+.attachment {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.attachmentLoading {
+  padding: 0.6rem;
+  border-radius: 8px;
+  background: #f3f3f1;
+  color: #666666;
+  font-size: 0.75rem;
+}
+
+/* =========================================
+   IMAGE PREVIEW
+========================================= */
+
+.imageLink {
+  display: block;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.imagePreview {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+/* =========================================
+   VIDEO PREVIEW
+========================================= */
+
+.videoPreview {
+  display: block;
+  width: 100%;
+  max-height: 20rem;
+  border-radius: 10px;
+  background: #000000;
+}
+
+/* =========================================
+   DOCUMENT CARD
+========================================= */
+
+.documentCard {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid #e8e5dc;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.documentIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: #292929;
+  color: #ffffff;
+  font-size: 1.125rem;
+}
+
+.documentInfo {
+  flex: 1;
+  min-width: 0;
+}
+
+.documentName {
+  overflow: hidden;
+  color: #292929;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.documentSize {
+  margin-top: 3px;
+  color: #929292;
+  font-size: 0.65rem;
+}
+
+/* =========================================
+   DOWNLOAD BUTTON
+========================================= */
+
+.downloadButton {
+  flex-shrink: 0;
+  padding: 0.5rem 0.7rem;
+  border: none;
+  border-radius: 7px;
+  background: #f5c518;
+  color: #292929;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.downloadButton:hover:not(:disabled) {
+  background: #e4b400;
+}
+
+.downloadButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================
+   MESSAGE TIME
+========================================= */
+
+.messageFooter {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.messageTime {
+  color: #827b68;
+  font-size: 0.625rem;
+}
+
+/* =========================================
+   RESPONSIVE DESIGN
+========================================= */
+
+@media (max-width: 768px) {
+  .bubble {
+    max-width: 90%;
+  }
+
+  .imagePreview,
+  .videoPreview {
+    max-height: 16rem;
+  }
+}

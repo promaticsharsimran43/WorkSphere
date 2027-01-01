@@ -1,0 +1,35 @@
+:root {
+  /* WorkSphere brand */
+  --ws-yellow: #f5c518;
+  --ws-yellow-hover: #e4b400;
+  --ws-charcoal: #292929;
+
+  /* Backgrounds */
+  --ws-page-bg: #fffdf7;
+  --ws-surface: #ffffff;
+  --ws-surface-soft: #f7f7f5;
+  --ws-border: #e8e5dc;
+
+  /* Text */
+  --ws-text-primary: #292929;
+  --ws-text-secondary: #666666;
+  --ws-text-muted: #929292;
+  --ws-text-light: #292929;
+
+  /* Messages */
+  --ws-bubble-sent: #fff1b8;
+  --ws-bubble: #f3f3f1;
+
+  /* Compatibility with existing CSS */
+  --ws-glass: #ffffff;
+  --ws-glass-dark: #ffffff;
+  --ws-glass-border: #e8e5dc;
+  --ws-glass-blur: 12px;
+  --ws-gold: #d6a900;
+  --ws-gold-dark: #d8d3c7;
+  --ws-dark-brown: #292929;
+
+  --ws-border-radius: 16px;
+  --ws-shadow: 0 4px 20px rgba(41, 41, 41, 0.07);
+  --ws-transition: 0.2s ease;
+}

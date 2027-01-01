@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import ChatWindow from "./ChatWindow";
 
 import {
   getMyConversations,
@@ -463,52 +464,52 @@ export default function MessagingLayout() {
         </aside>
 
         {/* RIGHT CHAT AREA */}
-        <section className="hidden md:flex flex-1 flex-col items-center justify-center bg-white text-center p-8">
+      {/* RIGHT CHAT AREA */}
+<section className="hidden md:flex flex-1 min-w-0 bg-white">
 
-          {selectedConversation ? (
+  {selectedConversation ? (
 
-            <div className="max-w-md">
+    currentUserId !== null ? (
 
-              <div className="w-20 h-20 mx-auto rounded-full bg-[#FFF1B8] flex items-center justify-center text-3xl mb-5">
-                💬
-              </div>
+      <ChatWindow
+        key={selectedConversation.id}
+        conversation={selectedConversation}
+        currentUserId={currentUserId}
+        conversationName={getConversationName(selectedConversation)}
+      />
 
-              <h2 className="text-xl font-bold">
-                {getConversationName(selectedConversation)}
-              </h2>
+    ) : (
 
-              <p className="text-sm text-gray-500 mt-2">
-                Conversation selected successfully.
-              </p>
+      <div className="flex-1 flex items-center justify-center">
+        <p className="text-sm text-gray-500">
+          Loading user information...
+        </p>
+      </div>
 
-              <p className="text-xs text-gray-400 mt-3">
-                Conversation ID: {selectedConversation.id}
-              </p>
+    )
 
-            </div>
+  ) : (
 
-          ) : (
+    <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
 
-            <div className="max-w-md">
+      <div className="w-20 h-20 rounded-full bg-[#FFF1B8] flex items-center justify-center text-3xl mb-5">
+        ✉
+      </div>
 
-              <div className="w-20 h-20 mx-auto rounded-full bg-[#FFF1B8] flex items-center justify-center text-3xl mb-5">
-                ✉
-              </div>
+      <h2 className="text-2xl font-bold text-[#292929]">
+        Welcome to WorkSphere Messages
+      </h2>
 
-              <h2 className="text-2xl font-bold">
-                Welcome to WorkSphere Messages
-              </h2>
+      <p className="text-gray-500 text-sm mt-3 max-w-md">
+        Select a conversation from the sidebar
+        or search for an employee to start a new chat.
+      </p>
 
-              <p className="text-gray-500 text-sm mt-3">
-                Select a conversation from the sidebar
-                or search for an employee to start a new chat.
-              </p>
+    </div>
 
-            </div>
+  )}
 
-          )}
-
-        </section>
+</section>
 
       </div>
 
