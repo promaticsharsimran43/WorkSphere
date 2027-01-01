@@ -2,6 +2,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import styles from "../styles/message-input.module.css";
 
 export type AttachmentType = "IMAGE" | "VIDEO" | "DOCUMENT";
 
@@ -10,17 +11,11 @@ interface MessageInputProps {
   disabled?: boolean;
 }
 
-const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE = 25 * 1024 * 1024;
 
 function getAttachmentType(file: File): AttachmentType {
-  if (file.type.startsWith("image/")) {
-    return "IMAGE";
-  }
-
-  if (file.type.startsWith("video/")) {
-    return "VIDEO";
-  }
-
+  if (file.type.startsWith("image/")) return "IMAGE";
+  if (file.type.startsWith("video/")) return "VIDEO";
   return "DOCUMENT";
 }
 
@@ -31,10 +26,12 @@ export default function MessageInput({
   const [message, setMessage] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [error, setError] = useState("");
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imageVideoRef = useRef<HTMLInputElement>(null);
+  const documentRef = useRef<HTMLInputElement>(null);
 
-  // 1. Employee selects files
   const handleFileSelect = (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -42,37 +39,63 @@ export default function MessageInput({
 
     setError("");
 
-    for (const file of files) {
-      if (file.size > MAX_FILE_SIZE) {
-        setError(`${file.name} exceeds the 25 MB limit.`);
-        event.target.value = "";
-        return;
-      }
-    }
-
-    setSelectedFiles((previousFiles) => [
-      ...previousFiles,
-      ...files,
-    ]);
-
-    // Allows selecting the same file again later
-    event.target.value = "";
-  };
-
-  // 2. Remove selected attachment
-  const removeFile = (index: number) => {
-    setSelectedFiles((previousFiles) =>
-      previousFiles.filter((_, i) => i !== index),
+    const invalidFile = files.find(
+      (file) => file.size > MAX_FILE_SIZE,
     );
 
-    setError("");
+    if (invalidFile) {
+      setError(`${invalidFile.name} exceeds the 25 MB limit.`);
+      event.target.value = "";
+      return;
+    }
+
+    setSelectedFiles((previous) => [...previous, ...files]);
+    event.target.value = "";
+    setMenuOpen(false);
   };
 
-  // 3. Send text and attachments to parent component
+  const removeFile = (index: number) => {
+    setSelectedFiles((previous) =>
+      previous.filter((_, i) => i !== index),
+    );
+  };
+
+  const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+
+    if (disabled) return;
+
+    const files = Array.from(event.dataTransfer.files);
+
+    setError("");
+
+    const invalidFile = files.find(
+      (file) => file.size > MAX_FILE_SIZE,
+    );
+
+    if (invalidFile) {
+      setError(`${invalidFile.name} exceeds the 25 MB limit.`);
+      return;
+    }
+
+    setSelectedFiles((previous) => [...previous, ...files]);
+  };
+
+  const handleMessageChange = (
+    event: React.ChangeEvent<HTMLTextAreaElement>,
+  ) => {
+    setMessage(event.target.value);
+    setError("");
+
+    event.target.style.height = "auto";
+    event.target.style.height =
+      `${Math.min(event.target.scrollHeight, 144)}px`;
+  };
+
   const handleSend = () => {
     const content = message.trim();
 
-    if (!content && selectedFiles.length === 0) {
+    if (disabled || (!content && selectedFiles.length === 0)) {
       return;
     }
 
@@ -81,128 +104,193 @@ export default function MessageInput({
     setMessage("");
     setSelectedFiles([]);
     setError("");
+
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
   };
 
   return (
-    <div className="border-t border-gray-200 bg-white p-4">
+    <div
+      className={styles.composerArea}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={handleDrop}
+    >
+      <div className={styles.composerGlowLeft} />
+      <div className={styles.composerGlowRight} />
 
-      {/* Selected attachment previews */}
-      {selectedFiles.length > 0 && (
-        <div className="mb-3 flex flex-wrap gap-2">
+      <div className={styles.composer}>
+        {/* Selected attachments */}
+        {selectedFiles.length > 0 && (
+          <div className={styles.filePreviewContainer}>
+            {selectedFiles.map((file, index) => {
+              const type = getAttachmentType(file);
 
-          {selectedFiles.map((file, index) => {
-            const type = getAttachmentType(file);
-
-            return (
-              <div
-                key={`${file.name}-${index}`}
-                className="flex items-center gap-3 rounded-lg border border-gray-200 bg-[#FFFDF7] p-3"
-              >
-                <span className="text-2xl">
-                  {type === "IMAGE"
-                    ? "🖼️"
-                    : type === "VIDEO"
-                      ? "🎬"
-                      : "📄"}
-                </span>
-
-                <div className="min-w-0">
-                  <p className="max-w-40 truncate text-sm font-medium">
-                    {file.name}
-                  </p>
-
-                  <p className="text-xs text-gray-500">
-                    {type} · {(file.size / (1024 * 1024)).toFixed(2)} MB
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => removeFile(index)}
-                  disabled={disabled}
-                  className="text-red-500 hover:text-red-700"
-                  aria-label={`Remove ${file.name}`}
+              return (
+                <div
+                  key={`${file.name}-${index}`}
+                  className={styles.filePreview}
                 >
-                  ✕
-                </button>
-              </div>
-            );
-          })}
+                  <span className={styles.fileIcon}>
+                    {type === "IMAGE"
+                      ? "🖼️"
+                      : type === "VIDEO"
+                        ? "🎬"
+                        : "📄"}
+                  </span>
 
-        </div>
-      )}
+                  <div className={styles.fileInfo}>
+                    <p className={styles.fileName}>
+                      {file.name}
+                    </p>
 
-      {/* Message input */}
-      <textarea
-        value={message}
-        onChange={(event) => setMessage(event.target.value)}
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            handleSend();
-          }
-        }}
-        placeholder="Write your message..."
-        rows={2}
-        disabled={disabled}
-        className="w-full resize-none rounded-lg border border-gray-200 p-3 outline-none focus:border-[#F5C518] disabled:opacity-50"
-      />
+                    <p className={styles.fileDetails}>
+                      {type} · {(file.size / (1024 * 1024)).toFixed(2)} MB
+                    </p>
+                  </div>
 
-      {/* Error message */}
-      {error && (
-        <p className="mt-2 text-sm text-red-500">
-          {error}
-        </p>
-      )}
+                  <button
+                    type="button"
+                    onClick={() => removeFile(index)}
+                    disabled={disabled}
+                    aria-label={`Remove ${file.name}`}
+                    className={styles.removeFileButton}
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
-      {/* Bottom toolbar */}
-      <div className="mt-3 flex items-center justify-between">
-
-        <div className="flex items-center gap-3">
-
-          {/* Attachment button */}
+        {/* Message writing area */}
+        <div className={styles.composerRow}>
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
             disabled={disabled}
-            className="rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+            onClick={() => setMenuOpen((previous) => !previous)}
+            aria-label="Open attachment menu"
+            aria-expanded={menuOpen}
+            className={styles.actionButton}
           >
-            📎 Attach
+            +
           </button>
 
-          {/* Hidden file picker */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            hidden
-            accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
-            onChange={handleFileSelect}
+          <textarea
+            ref={textareaRef}
+            value={message}
+            onChange={handleMessageChange}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                handleSend();
+              }
+            }}
+            placeholder="Write something meaningful..."
+            rows={1}
+            disabled={disabled}
+            className={styles.textarea}
           />
 
-          <span className="text-xs text-gray-400">
-            Images · Videos · Documents
-          </span>
-
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={
+              disabled ||
+              (!message.trim() && selectedFiles.length === 0)
+            }
+            aria-label="Send message"
+            className={styles.sendButton}
+          >
+            ↑
+          </button>
         </div>
 
-        {/* Send button */}
-        <button
-          type="button"
-          onClick={handleSend}
-          disabled={
-            disabled ||
-            (!message.trim() && selectedFiles.length === 0)
-          }
-          className="rounded-lg bg-[#F5C518] px-6 py-2 font-semibold text-[#292929] hover:bg-yellow-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          Send
-        </button>
+        {/* Attachment menu */}
+        {menuOpen && (
+          <div className={styles.attachmentMenu}>
+            <p className={styles.menuTitle}>
+              Share something
+            </p>
 
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => imageVideoRef.current?.click()}
+              className={styles.menuItem}
+            >
+              <span className={styles.menuIcon}>🌄</span>
+              <span>
+                <span className={styles.menuItemTitle}>
+                  Photos & Videos
+                </span>
+                <span className={styles.menuItemDescription}>
+                  Share visual moments
+                </span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => documentRef.current?.click()}
+              className={styles.menuItem}
+            >
+              <span className={styles.menuIcon}>📄</span>
+              <span>
+                <span className={styles.menuItemTitle}>
+                  Documents
+                </span>
+                <span className={styles.menuItemDescription}>
+                  PDF, Word, Excel and more
+                </span>
+              </span>
+            </button>
+          </div>
+        )}
+
+        {/* Hidden file inputs */}
+        <input
+          ref={imageVideoRef}
+          type="file"
+          multiple
+          accept="image/*,video/*"
+          hidden
+          onChange={handleFileSelect}
+        />
+
+        <input
+          ref={documentRef}
+          type="file"
+          multiple
+          accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip"
+          hidden
+          onChange={handleFileSelect}
+        />
+
+        {/* Error */}
+        {error && (
+          <p className={styles.errorMessage}>
+            {error}
+          </p>
+        )}
+
+        {/* Bottom toolbar */}
+        <div className={styles.composerFooter}>
+          <div className={styles.brandLabel}>
+            <span>✦</span>
+            <span>WorkSphere Messenger</span>
+          </div>
+
+          <span className={styles.keyboardHint}>
+            ENTER TO SEND · SHIFT + ENTER FOR NEW LINE
+          </span>
+        </div>
       </div>
     </div>
   );
